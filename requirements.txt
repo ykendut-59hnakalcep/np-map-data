@@ -1,0 +1,6 @@
+# Pipeline only, not shipped in the app. Latest stable versions (vault rule 02 - Dependencies), checked 2026-12-08.
+# Licences: osmium (pyosmium) BSD-2-Clause, shapely BSD-3-Clause, pyproj MIT, numpy BSD-3-Clause (+0BSD, MIT, Zlib, CC0 parts).
+osmium==4.3.2
+shapely==2.2.0
+pyproj==3.8.0
+numpy==2.5.5

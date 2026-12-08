@@ -1,0 +1,6 @@
+{
+  "comment": "Regions built by the weekly workflow. iso = ISO 3166-1 alpha-2; geofabrik = path on download.geofabrik.de without -latest.osm.pbf; subdivision_admin_level = override for the first-level ISO 3166-2 units (null = lowest admin_level > 2 that carries ISO3166-2 codes).",
+  "regions": [
+    {"iso": "HU", "geofabrik": "europe/hungary", "subdivision_admin_level": 6, "coastal": false}
+  ]
+}

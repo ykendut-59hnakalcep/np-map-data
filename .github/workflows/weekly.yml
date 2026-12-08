@@ -1,0 +1,98 @@
+name: Weekly data build
+
+on:
+  schedule:
+    - cron: "0 2 * * 1"   # Mondays 02:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write          # create releases and commit manifest.json
+
+concurrency:
+  group: data-build
+  cancel-in-progress: false
+
+env:
+  TIPPECANOE_VERSION: "2.79.0"   # BSD-2-Clause, pipeline only
+  USER_AGENT: "np-map-data-pipeline/1 (+https://github.com/${{ github.repository }})"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Cache tippecanoe
+        id: tc-cache
+        uses: actions/cache@v6.1.0
+        with:
+          path: ~/tippecanoe
+          key: tippecanoe-${{ env.TIPPECANOE_VERSION }}-${{ runner.os }}
+
+      - name: Build tippecanoe
+        if: steps.tc-cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update && sudo apt-get install -y libsqlite3-dev zlib1g-dev
+          git clone --depth 1 --branch "$TIPPECANOE_VERSION" https://github.com/felt/tippecanoe.git /tmp/tc
+          make -C /tmp/tc -j"$(nproc)"
+          mkdir -p ~/tippecanoe && cp /tmp/tc/tippecanoe /tmp/tc/tile-join ~/tippecanoe/
+
+      - name: Set build id
+        run: |
+          BUILD="$(date -u +%Y%m%d)-${{ github.run_number }}"
+          echo "BUILD=$BUILD" >> "$GITHUB_ENV"
+          echo "TAG=data-$BUILD" >> "$GITHUB_ENV"
+
+      - name: Build regions
+        run: |
+          mkdir -p work pbf
+          python - <<'PY' > regions.txt
+          import json
+          for r in json.load(open("config/regions.json"))["regions"]:
+              print(r["iso"], r["geofabrik"], r.get("subdivision_admin_level") or 0)
+          PY
+          while read -r ISO PATH_ LEVEL; do
+            echo "::group::$ISO"
+            curl -fsSL -A "$USER_AGENT" -o "pbf/$ISO.osm.pbf" "https://download.geofabrik.de/${PATH_}-latest.osm.pbf"
+            ARGS=(--pbf "pbf/$ISO.osm.pbf" --iso "$ISO" --out work)
+            [ "$LEVEL" != "0" ] && ARGS+=(--subdivision-admin-level "$LEVEL")
+            python scripts/build_region.py "${ARGS[@]}"
+            rm -f "pbf/$ISO.osm.pbf"
+            echo "::endgroup::"
+          done < regions.txt
+
+      - name: Make protected-areas PMTiles
+        run: |
+          cat work/*-features.geojsonseq > work/all.geojsonseq
+          ~/tippecanoe/tippecanoe -q -o "work/protected-areas-$BUILD.pmtiles" -l protected_areas \
+            -zg --drop-densest-as-needed --extend-zooms-if-still-dropping --force work/all.geojsonseq
+
+      - name: Write stats and manifest
+        run: python scripts/publish.py --work work --build "$BUILD" --repo "${{ github.repository }}" --tag "$TAG"
+
+      - name: Publish release (new tag and file names every build, never overwritten)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" \
+            "work/protected-areas-$BUILD.pmtiles" "work/stats-$BUILD.json" work/manifest.json \
+            --title "Data $BUILD" \
+            --notes "Built from OpenStreetMap data, © OpenStreetMap contributors, licensed under ODbL 1.0 (see DATA-LICENSE.md)."
+
+      - name: Commit manifest.json (stable URL for the app; also keeps the scheduled workflow active)
+        run: |
+          cp work/manifest.json manifest.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add manifest.json
+          git commit -m "Data build $BUILD"
+          git push

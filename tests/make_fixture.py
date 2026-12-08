@@ -1,0 +1,29 @@
+"""Write a tiny synthetic OSM XML file (not real data) to test build_region.py without network."""
+import sys
+nodes, ways, rels = [], [], []
+nid = [0]
+def node(lon, lat):
+    nid[0] += 1; nodes.append(f'<node id="{nid[0]}" version="1" lat="{lat}" lon="{lon}"/>'); return nid[0]
+def ring(x0, y0, x1, y1):
+    ids = [node(x0, y0), node(x1, y0), node(x1, y1), node(x0, y1)]
+    return ids + [ids[0]]
+wid = [0]
+def way(nds, tags=None):
+    wid[0] += 1
+    t = "".join(f'<tag k="{k}" v="{v}"/>' for k, v in (tags or {}).items())
+    ways.append(f'<way id="{wid[0]}" version="1">' + "".join(f'<nd ref="{n}"/>' for n in nds) + t + '</way>'); return wid[0]
+rid = [0]
+def rel(outer_way, tags):
+    rid[0] += 1
+    t = "".join(f'<tag k="{k}" v="{v}"/>' for k, v in tags.items())
+    rels.append(f'<relation id="{rid[0]}" version="1"><member type="way" ref="{outer_way}" role="outer"/><tag k="type" v="boundary"/>{t}</relation>')
+# country 19..21 x 47..48, two halves
+rel(way(ring(19, 47, 21, 48)), {"boundary": "administrative", "admin_level": "2", "ISO3166-1": "HU", "name": "Testland"})
+rel(way(ring(19, 47, 20, 48)), {"boundary": "administrative", "admin_level": "6", "ISO3166-2": "HU-AA", "name": "West"})
+rel(way(ring(20, 47, 21, 48)), {"boundary": "administrative", "admin_level": "6", "ISO3166-2": "HU-BB", "name": "East"})
+way(ring(19.2, 47.2, 19.6, 47.6), {"boundary": "national_park", "protect_class": "2", "name": "Park A", "name:hu": "A park"})
+rel(way(ring(19.4, 47.4, 20.4, 47.8)), {"boundary": "protected_area", "protect_class": "5", "name": "Landscape B"})
+way(ring(20.5, 47.1, 20.7, 47.3), {"boundary": "protected_area", "protect_class": "22", "name": "Cultural C (excluded)"})
+way(ring(20.6, 47.6, 20.8, 47.8), {"leisure": "nature_reserve", "name": "Reserve D"})
+with open(sys.argv[1], "w") as f:
+    f.write('<?xml version="1.0"?><osm version="0.6">' + "".join(nodes + ways + rels) + "</osm>")
