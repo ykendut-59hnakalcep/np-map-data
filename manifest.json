@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "build": "20261208-1",
+  "tag": "data-20261208-1",
+  "created": "2026-12-08T19:44:25Z",
+  "regions": [
+    "HU"
+  ],
+  "files": {
+    "protected_areas": {
+      "name": "protected-areas-20261208-1.pmtiles",
+      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261208-1/protected-areas-20261208-1.pmtiles",
+      "bytes": 1629818,
+      "sha256": "f948602249fe3d66a61570b4e8b781585dc2dc110cba66839f07ba0f1f31c62f",
+      "source_layer": "protected_areas"
+    },
+    "stats": {
+      "name": "stats-20261208-1.json",
+      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261208-1/stats-20261208-1.json",
+      "bytes": 28163,
+      "sha256": "a82b528317b39ff27880e5dab2adb7d8a2d21c9ef1bf72045676ac768ab5bb5b"
+    }
+  },
+  "attribution": "© OpenStreetMap contributors",
+  "licence": "ODbL-1.0",
+  "licence_url": "https://opendatacommons.org/licenses/odbl/1-0/"
+}
