@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "0 2 * * 1"   # Mondays 02:00 UTC
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build and measure only: no release, no manifest commit"
+        type: boolean
+        default: false
 
 permissions:
   contents: write          # create releases and commit manifest.json
@@ -65,30 +70,46 @@ jobs:
             curl -fsSL -A "$USER_AGENT" -o "pbf/$ISO.osm.pbf" "https://download.geofabrik.de/${PATH_}-latest.osm.pbf"
             ARGS=(--pbf "pbf/$ISO.osm.pbf" --iso "$ISO" --out work)
             [ "$LEVEL" != "0" ] && ARGS+=(--subdivision-admin-level "$LEVEL")
+            START=$SECONDS
             python scripts/build_region.py "${ARGS[@]}"
+            echo "$ISO: $(du -h "pbf/$ISO.osm.pbf" | cut -f1) extract, built in $((SECONDS - START)) s"
             rm -f "pbf/$ISO.osm.pbf"
             echo "::endgroup::"
           done < regions.txt
 
       - name: Make protected-areas PMTiles
         run: |
-          cat work/*-features.geojsonseq > work/all.geojsonseq
+          # Extracts overlap at borders: one feature per osm_id (scripts/merge_features.py)
+          python scripts/merge_features.py work/all.geojsonseq work/*-features.geojsonseq
           ~/tippecanoe/tippecanoe -q -o "work/protected-areas-$BUILD.pmtiles" -l protected_areas \
             -zg --drop-densest-as-needed --extend-zooms-if-still-dropping --force work/all.geojsonseq
+
+      - name: Make routes PMTiles
+        run: |
+          python scripts/merge_features.py work/all.routes.geojsonseq work/*-routes.geojsonseq
+          # z8-z14; lwn and routes without network carry "tippecanoe": {"minzoom": 10} (build_region.py)
+          ~/tippecanoe/tippecanoe -q -o "work/routes-$BUILD.pmtiles" -l routes \
+            -Z8 -z14 --drop-densest-as-needed --force work/all.routes.geojsonseq
 
       - name: Write stats and manifest
         run: python scripts/publish.py --work work --build "$BUILD" --repo "${{ github.repository }}" --tag "$TAG"
 
+      - name: Sizes
+        run: ls -l work/*.pmtiles work/*.json && du -sh work && df -h .
+
+      # Releases only from main and never in a dry run: a release changes what installed apps show.
       - name: Publish release (new tag and file names every build, never overwritten)
+        if: ${{ !inputs.dry_run && github.ref == 'refs/heads/main' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$TAG" \
-            "work/protected-areas-$BUILD.pmtiles" "work/stats-$BUILD.json" work/manifest.json \
+            "work/protected-areas-$BUILD.pmtiles" "work/routes-$BUILD.pmtiles" "work/stats-$BUILD.json" work/manifest.json \
             --title "Data $BUILD" \
             --notes "Built from OpenStreetMap data, © OpenStreetMap contributors, licensed under ODbL 1.0 (see DATA-LICENSE.md)."
 
       - name: Commit manifest.json (stable URL for the app; also keeps the scheduled workflow active)
+        if: ${{ !inputs.dry_run && github.ref == 'refs/heads/main' }}
         run: |
           cp work/manifest.json manifest.json
           git config user.name "github-actions[bot]"
