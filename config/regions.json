@@ -1,6 +1,14 @@
 {
-  "comment": "Regions built by the weekly workflow. iso = ISO 3166-1 alpha-2; geofabrik = path on download.geofabrik.de without -latest.osm.pbf; subdivision_admin_level = override for the first-level ISO 3166-2 units (null = lowest admin_level > 2 that carries ISO3166-2 codes).",
+  "comment": "Regions built by the weekly workflow. iso = ISO 3166-1 alpha-2; geofabrik = path on download.geofabrik.de without -latest.osm.pbf; subdivision_admin_level = override for the first-level ISO 3166-2 units (null = lowest admin_level > 2 that carries ISO3166-2 codes); coastal = land clipping needed (not implemented yet, G38: land area of coastal countries includes territorial sea).",
   "regions": [
-    {"iso": "HU", "geofabrik": "europe/hungary", "subdivision_admin_level": 6, "coastal": false}
+    {"iso": "HU", "geofabrik": "europe/hungary", "subdivision_admin_level": 6, "coastal": false},
+    {"iso": "AT", "geofabrik": "europe/austria", "subdivision_admin_level": null, "coastal": false},
+    {"iso": "SK", "geofabrik": "europe/slovakia", "subdivision_admin_level": null, "coastal": false},
+    {"iso": "CZ", "geofabrik": "europe/czech-republic", "subdivision_admin_level": null, "coastal": false},
+    {"iso": "SI", "geofabrik": "europe/slovenia", "subdivision_admin_level": null, "coastal": true},
+    {"iso": "HR", "geofabrik": "europe/croatia", "subdivision_admin_level": null, "coastal": true},
+    {"iso": "RO", "geofabrik": "europe/romania", "subdivision_admin_level": null, "coastal": true},
+    {"iso": "PL", "geofabrik": "europe/poland", "subdivision_admin_level": null, "coastal": true},
+    {"iso": "DE", "geofabrik": "europe/germany", "subdivision_admin_level": null, "coastal": true}
   ]
 }
