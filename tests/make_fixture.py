@@ -25,5 +25,20 @@ way(ring(19.2, 47.2, 19.6, 47.6), {"boundary": "national_park", "protect_class":
 rel(way(ring(19.4, 47.4, 20.4, 47.8)), {"boundary": "protected_area", "protect_class": "5", "name": "Landscape B"})
 way(ring(20.5, 47.1, 20.7, 47.3), {"boundary": "protected_area", "protect_class": "22", "name": "Cultural C (excluded)"})
 way(ring(20.6, 47.6, 20.8, 47.8), {"leisure": "nature_reserve", "name": "Reserve D"})
-with open(sys.argv[1], "w") as f:
-    f.write('<?xml version="1.0"?><osm version="0.6">' + "".join(nodes + ways + rels) + "</osm>")
+# Routes (checked by tests/check_fixture.py): untagged member ways, shared way and node, repeated member
+def route(members, tags):
+    rid[0] += 1
+    m = "".join(f'<member type="{t}" ref="{r}" role=""/>' for t, r in members)
+    t = "".join(f'<tag k="{k}" v="{v}"/>' for k, v in {"type": "route", **tags}.items())
+    rels.append(f'<relation id="{rid[0]}" version="1">{m}{t}</relation>'); return rid[0]
+mid = node(19.5, 47.5)
+wa = way([node(19.1, 47.5), node(19.3, 47.5), mid])
+wb = way([mid, node(19.9, 47.5)])
+r_e = route([("w", wa), ("w", wb), ("w", wa)], {"route": "hiking", "network": "rwn", "osmc:symbol": "blue:white:blue_bar",
+                                               "name": "Trail E", "name:hu": "E túra", "ref": "K", "distance": "12,5 km"})
+route([("w", wb)], {"route": "foot", "network": "lwn", "osmc:symbol": "Grey:white:grey_dot", "distance": "800 m"})
+route([("w", wa)], {"route": "bicycle", "network": "lcn", "name": "Cycle (excluded)"})
+route([("r", r_e)], {"route": "hiking", "network": "iwn", "osmc:symbol": "red:white:red_bar", "name": "Super (no ways)"})
+route([("w", wa)], {"route": "hiking", "network": "nwn", "osmc:symbol": "violet:white", "name": "Odd colour"})
+with open(sys.argv[1], "w", encoding="utf-8") as f:
+    f.write('<?xml version="1.0" encoding="UTF-8"?><osm version="0.6">' + "".join(nodes + ways + rels) + "</osm>")

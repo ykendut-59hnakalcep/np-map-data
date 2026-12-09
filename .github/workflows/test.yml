@@ -1,0 +1,60 @@
+name: Tests
+
+# Synthetic fixture only (tests/make_fixture.py): no OSM download, no release.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  TIPPECANOE_VERSION: "2.79.0"   # same as weekly.yml; BSD-2-Clause, pipeline only
+
+jobs:
+  fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Cache tippecanoe
+        id: tc-cache
+        uses: actions/cache@v6.1.0
+        with:
+          path: ~/tippecanoe
+          key: tippecanoe-${{ env.TIPPECANOE_VERSION }}-${{ runner.os }}
+
+      - name: Build tippecanoe
+        if: steps.tc-cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update && sudo apt-get install -y libsqlite3-dev zlib1g-dev
+          git clone --depth 1 --branch "$TIPPECANOE_VERSION" https://github.com/felt/tippecanoe.git /tmp/tc
+          make -C /tmp/tc -j"$(nproc)"
+          mkdir -p ~/tippecanoe && cp /tmp/tc/tippecanoe /tmp/tc/tile-join ~/tippecanoe/
+
+      - name: Build fixture region and check
+        run: |
+          mkdir -p work
+          python tests/make_fixture.py work/fx.osm
+          python scripts/build_region.py --pbf work/fx.osm --iso HU --subdivision-admin-level 6 --out work
+          python tests/check_fixture.py work
+
+      - name: Merge (each file twice, as at a border), PMTiles, manifest, check
+        run: |
+          python scripts/merge_features.py work/all.geojsonseq work/HU-features.geojsonseq work/HU-features.geojsonseq
+          python scripts/merge_features.py work/all.routes.geojsonseq work/HU-routes.geojsonseq work/HU-routes.geojsonseq
+          ~/tippecanoe/tippecanoe -q -o work/protected-areas-test.pmtiles -l protected_areas \
+            -zg --drop-smallest-as-needed --extend-zooms-if-still-dropping --force work/all.geojsonseq
+          ~/tippecanoe/tippecanoe -q -o work/routes-test.pmtiles -l routes \
+            -Z8 -z14 --drop-smallest-as-needed --force work/all.routes.geojsonseq
+          python scripts/publish.py --work work --build test --repo "${{ github.repository }}" --tag data-test
+          python tests/check_fixture.py work
