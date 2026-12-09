@@ -53,8 +53,8 @@ jobs:
           python scripts/merge_features.py work/all.geojsonseq work/HU-features.geojsonseq work/HU-features.geojsonseq
           python scripts/merge_features.py work/all.routes.geojsonseq work/HU-routes.geojsonseq work/HU-routes.geojsonseq
           ~/tippecanoe/tippecanoe -q -o work/protected-areas-test.pmtiles -l protected_areas \
-            -zg --drop-densest-as-needed --extend-zooms-if-still-dropping --force work/all.geojsonseq
+            -zg --drop-smallest-as-needed --extend-zooms-if-still-dropping --force work/all.geojsonseq
           ~/tippecanoe/tippecanoe -q -o work/routes-test.pmtiles -l routes \
-            -Z8 -z14 --drop-densest-as-needed --force work/all.routes.geojsonseq
+            -Z8 -z14 --drop-smallest-as-needed --force work/all.routes.geojsonseq
           python scripts/publish.py --work work --build test --repo "${{ github.repository }}" --tag data-test
           python tests/check_fixture.py work

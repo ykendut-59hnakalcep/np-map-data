@@ -73,4 +73,9 @@ if os.path.exists(man_path):
         h = f.read(127)
     assert h[:7] == b"PMTiles" and h[7] == 3 and (h[100], h[101]) == (8, 14), (h[:8], h[100], h[101])
     assert r["bytes"] == os.path.getsize(os.path.join(work, r["name"]))
+    # tile_stats.py reader: zooms 8-14 present; the fixture lines (lon 19.1-19.9, lat 47.5) lie in z8 tiles x 141-142, y 89
+    from tile_stats import stats  # noqa: E402
+    per = stats(os.path.join(work, r["name"]))
+    assert sorted(per) == list(range(8, 15)), sorted(per)
+    assert per[8][2][1] in ("8/141/89", "8/142/89"), per[8]
     print("manifest and routes PMTiles OK")

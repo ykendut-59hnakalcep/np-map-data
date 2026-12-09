@@ -82,20 +82,22 @@ jobs:
           # Extracts overlap at borders: one feature per osm_id (scripts/merge_features.py)
           python scripts/merge_features.py work/all.geojsonseq work/*-features.geojsonseq
           ~/tippecanoe/tippecanoe -q -o "work/protected-areas-$BUILD.pmtiles" -l protected_areas \
-            -zg --drop-densest-as-needed --extend-zooms-if-still-dropping --force work/all.geojsonseq
+            -zg --drop-smallest-as-needed --extend-zooms-if-still-dropping --force work/all.geojsonseq
 
       - name: Make routes PMTiles
         run: |
           python scripts/merge_features.py work/all.routes.geojsonseq work/*-routes.geojsonseq
           # z8-z14; lwn and routes without network carry "tippecanoe": {"minzoom": 10} (build_region.py)
           ~/tippecanoe/tippecanoe -q -o "work/routes-$BUILD.pmtiles" -l routes \
-            -Z8 -z14 --drop-densest-as-needed --force work/all.routes.geojsonseq
+            -Z8 -z14 --drop-smallest-as-needed --force work/all.routes.geojsonseq
 
       - name: Write stats and manifest
         run: python scripts/publish.py --work work --build "$BUILD" --repo "${{ github.repository }}" --tag "$TAG"
 
       - name: Sizes
-        run: ls -l work/*.pmtiles work/*.json && du -sh work && df -h .
+        run: |
+          ls -l work/*.pmtiles work/*.json && du -sh work && df -h .
+          python scripts/tile_stats.py work/*.pmtiles
 
       # Releases only from main and never in a dry run: a release changes what installed apps show.
       - name: Publish release (new tag and file names every build, never overwritten)
