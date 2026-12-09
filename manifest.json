@@ -1,24 +1,39 @@
 {
   "schema_version": 1,
-  "build": "20261208-1",
-  "tag": "data-20261208-1",
-  "created": "2026-12-08T19:44:25Z",
+  "build": "20261209-4",
+  "tag": "data-20261209-4",
+  "created": "2026-12-09T22:17:50Z",
   "regions": [
-    "HU"
+    "AT",
+    "CZ",
+    "DE",
+    "HR",
+    "HU",
+    "PL",
+    "RO",
+    "SI",
+    "SK"
   ],
   "files": {
     "protected_areas": {
-      "name": "protected-areas-20261208-1.pmtiles",
-      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261208-1/protected-areas-20261208-1.pmtiles",
-      "bytes": 1629818,
-      "sha256": "f948602249fe3d66a61570b4e8b781585dc2dc110cba66839f07ba0f1f31c62f",
+      "name": "protected-areas-20261209-4.pmtiles",
+      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261209-4/protected-areas-20261209-4.pmtiles",
+      "bytes": 24610985,
+      "sha256": "f6e3f7844c8b26136234f928038976a3dab5f9e3ea5a532d47f1e4d1127ece75",
       "source_layer": "protected_areas"
     },
     "stats": {
-      "name": "stats-20261208-1.json",
-      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261208-1/stats-20261208-1.json",
-      "bytes": 28163,
-      "sha256": "a82b528317b39ff27880e5dab2adb7d8a2d21c9ef1bf72045676ac768ab5bb5b"
+      "name": "stats-20261209-4.json",
+      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261209-4/stats-20261209-4.json",
+      "bytes": 245024,
+      "sha256": "42cf8c0dc5597fd48d20d0c2ba47be53d83290263f0f6dd76b866e96d13ea5e0"
+    },
+    "routes": {
+      "name": "routes-20261209-4.pmtiles",
+      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261209-4/routes-20261209-4.pmtiles",
+      "bytes": 255722239,
+      "sha256": "270b12c2724da76f6b1d2ea034a90b43489e94d4d3a0bc0e08835a89911ba6c2",
+      "source_layer": "routes"
     }
   },
   "attribution": "© OpenStreetMap contributors",
