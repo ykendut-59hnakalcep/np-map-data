@@ -29,8 +29,9 @@ RANK = {"iwn": 4, "nwn": 3, "rwn": 2, "lwn": 1}
 n_in = n_out = 0
 def write(group, out):
     ps = [g["properties"] for g in group]
-    # Check: a group is exactly one slot set (else geometry/zoom grouping is wrong)
-    assert len(group) == ps[0].get("slots", 1) and [p.get("slot", 0) for p in ps] == list(range(len(group))), ps
+    # Not exactly one slot set (e.g. two single-colour segments with the same geometry): write them one by one.
+    if len(group) > 1 and not (len(group) == ps[0].get("slots", 1) and [p.get("slot", 0) for p in ps] == list(range(len(group)))):
+        return sum(write([g], out) for g in group)
     props = {"colors": ",".join(p.get("osmc_color", "") for p in ps),
              "networks": ",".join(p.get("network", "") for p in ps),
              "osm_ids": ",".join(p["osm_ids"] for p in ps)}
@@ -41,16 +42,17 @@ def write(group, out):
     if "tippecanoe" in group[0]:
         feat["tippecanoe"] = group[0]["tippecanoe"]
     out.write(json.dumps(feat, ensure_ascii=False) + "\n")
+    return 1
 with open(sys.argv[1], encoding="utf-8") as f, open(sys.argv[2], "w", encoding="utf-8") as out:
     group = []
     for line in f:
         feat = json.loads(line)
         n_in += 1
         if group and (feat["geometry"] != group[0]["geometry"] or feat.get("tippecanoe") != group[0].get("tippecanoe")):
-            write(group, out); n_out += 1; group = []
+            n_out += write(group, out); group = []
         group.append(feat)
     if group:
-        write(group, out); n_out += 1
+        n_out += write(group, out)
 assert n_out > 0 or n_in == 0
 print(f"one-line: {n_in} features -> {n_out}", file=sys.stderr)
 PY
