@@ -56,7 +56,9 @@ jobs:
           ~/tippecanoe/tippecanoe -q -o work/protected-areas-test.pmtiles -l protected_areas \
             -zg --drop-smallest-as-needed --extend-zooms-if-still-dropping --force work/all.geojsonseq
           ~/tippecanoe/tippecanoe -q -o work/routes-test.pmtiles -l routes \
-            -Z8 -z14 --drop-smallest-as-needed --force work/all.routes.geojsonseq
+            -Z8 -z13 -d13 --drop-smallest-as-needed --force \
+            -j '{"routes":["all",["attribute-filter","ref",[">=","$zoom",11]],["attribute-filter","osm_ids",[">=","$zoom",12]]]}' \
+            work/all.routes.geojsonseq  # same flags as weekly.yml
           python scripts/publish.py --work work --build test --repo "${{ github.repository }}" --tag data-test
           python tests/check_fixture.py work
 
