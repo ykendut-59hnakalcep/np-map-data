@@ -85,7 +85,7 @@ if os.path.exists(man_path):
         assert services(p) == {"reverse_geocode": None}
         set_service(p, "reverse_geocode", "https://proxy.example/reverse")
         assert services(p) == {"reverse_geocode": "https://proxy.example/reverse"}
-        for bad in ("http://nominatim.openstreetmap.org/reverse", "", "https://", "https://a b", "false"):
+        for bad in ("http://nominatim.openstreetmap.org/reverse", "", "https://", "https://a b", "false", "https://h/r?x=1", "https://h/r#f", "https://u@h/r"):
             try:
                 set_service(p, "reverse_geocode", bad)
             except AssertionError:

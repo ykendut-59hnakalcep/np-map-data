@@ -5,7 +5,7 @@ Expects in DIR: <ISO>-stats.json files, protected-areas-<BUILD>.pmtiles and rout
 Writes in DIR: stats-<BUILD>.json, manifest.json.
 Asset URLs are versioned and never reused (vault decision "2026-12-08 PMTiles hosting with versioned URLs").
 """
-import argparse, glob, hashlib, json, os, urllib.request
+import argparse, glob, hashlib, json, os, urllib.parse, urllib.request
 from datetime import datetime, timezone
 
 NE_URL = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_countries.geojson"
@@ -43,7 +43,10 @@ def set_service(path, name, value):
     (on) again at the next data build."""
     url = None if value == "off" else value
     assert name in SERVICES, name
-    assert url is None or (url.startswith("https://") and len(url) > 8 and not any(c.isspace() for c in url)), value
+    # Same rule as the app (DataManifest.serviceUrl): https, a host, no user info, query or fragment.
+    u = urllib.parse.urlsplit(url or "")
+    assert url is None or (u.scheme == "https" and u.hostname and "@" not in u.netloc and not u.query and not u.fragment
+                           and not any(c.isspace() for c in url)), value
     with open(path, encoding="utf-8") as f:
         m = json.load(f)
     m["services"] = {**(m.get("services") or {}), name: url}
