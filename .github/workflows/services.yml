@@ -1,0 +1,45 @@
+name: Service switches
+
+# Turns an app service on or off without a data build or app update: rewrites only services.* in the
+# manifest.json committed on main (the file the app reads). Nominatim usage policy: the app must be able to
+# switch the service "at our request at any time ... without requiring a software update".
+on:
+  workflow_dispatch:
+    inputs:
+      reverse_geocode:
+        description: "Reverse geocoding endpoint (https URL), or off"
+        type: string
+        required: true
+        default: "https://nominatim.openstreetmap.org/reverse"
+
+permissions:
+  contents: write          # commit manifest.json
+
+concurrency:
+  group: data-build        # same as weekly.yml: waits for a running build, so the build cannot overwrite the switch
+  cancel-in-progress: false
+
+jobs:
+  set:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # ref main, not the SHA of the trigger: a weekly build may have committed manifest.json while this run waited
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: main
+
+      - name: Set switch and commit
+        env:
+          REVERSE_GEOCODE: ${{ inputs.reverse_geocode }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git pull --rebase origin main
+          python3 -c 'import sys; sys.path.insert(0, "scripts"); from publish import set_service; set_service("manifest.json", "reverse_geocode", sys.argv[1])' "$REVERSE_GEOCODE"
+          if git diff --quiet manifest.json; then echo "reverse_geocode already $REVERSE_GEOCODE"; exit 0; fi
+          git diff manifest.json
+          git add manifest.json
+          git commit -m "Service switch: reverse_geocode=$REVERSE_GEOCODE"
+          git push origin HEAD:main
