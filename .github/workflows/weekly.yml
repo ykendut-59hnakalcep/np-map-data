@@ -92,7 +92,8 @@ jobs:
             -Z8 -z14 --drop-smallest-as-needed --force work/all.routes.geojsonseq
 
       - name: Write stats and manifest
-        run: python scripts/publish.py --work work --build "$BUILD" --repo "${{ github.repository }}" --tag "$TAG"
+        # --previous: keeps services switches set by services.yml (same concurrency group, so never changed mid-build)
+        run: python scripts/publish.py --work work --build "$BUILD" --repo "${{ github.repository }}" --tag "$TAG" --previous manifest.json
 
       - name: Sizes
         run: |

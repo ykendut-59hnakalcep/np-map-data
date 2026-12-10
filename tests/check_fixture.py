@@ -69,6 +69,33 @@ if os.path.exists(man_path):
     r = man["files"]["routes"]
     assert r["source_layer"] == "routes" and r["name"] == f"routes-{man['build']}.pmtiles" and r["url"].endswith("/" + r["name"])
     assert man["files"]["protected_areas"]["source_layer"] == "protected_areas" and "stats" in man["files"]
+    # Service switches: default = Nominatim URL; services.yml "off" stores null and touches nothing else;
+    # the next build keeps null (a removed key would turn it back on); a URL turns it on again
+    nom = "https://nominatim.openstreetmap.org/reverse"
+    assert man["services"] == {"reverse_geocode": nom}, man.get("services")
+    import shutil, tempfile  # noqa: E401
+    from publish import services, set_service  # noqa: E402
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "manifest.json")
+        shutil.copy(man_path, p)
+        set_service(p, "reverse_geocode", "off")
+        with open(p, encoding="utf-8") as f:
+            off = json.load(f)
+        assert off == {**man, "services": {"reverse_geocode": None}}, off
+        assert services(p) == {"reverse_geocode": None}
+        set_service(p, "reverse_geocode", "https://proxy.example/reverse")
+        assert services(p) == {"reverse_geocode": "https://proxy.example/reverse"}
+        for bad in ("http://nominatim.openstreetmap.org/reverse", "", "https://", "https://a b", "false", "https://h/r?x=1", "https://h/r#f", "https://u@h/r"):
+            try:
+                set_service(p, "reverse_geocode", bad)
+            except AssertionError:
+                continue
+            raise AssertionError(f"accepted {bad!r}")
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump({**man, "services": None}, f)
+        assert services(p) == services(None) == services(os.path.join(d, "missing.json")) == {"reverse_geocode": nom}
+        set_service(p, "reverse_geocode", "off")  # also works on "services": null
+        assert services(p) == {"reverse_geocode": None}
     with open(os.path.join(work, r["name"]), "rb") as f:
         h = f.read(127)
     assert h[:7] == b"PMTiles" and h[7] == 3 and (h[100], h[101]) == (8, 14), (h[:8], h[100], h[101])

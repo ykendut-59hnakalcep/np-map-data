@@ -1,15 +1,17 @@
 """Merge region outputs into one build: stats with continents, manifest.
 
-Usage: publish.py --work DIR --build BUILD --repo OWNER/NAME --tag TAG
+Usage: publish.py --work DIR --build BUILD --repo OWNER/NAME --tag TAG [--previous manifest.json]
 Expects in DIR: <ISO>-stats.json files, protected-areas-<BUILD>.pmtiles and routes-<BUILD>.pmtiles (made by tippecanoe).
 Writes in DIR: stats-<BUILD>.json, manifest.json.
 Asset URLs are versioned and never reused (vault decision "2026-12-08 PMTiles hosting with versioned URLs").
 """
-import argparse, glob, hashlib, json, os, urllib.request
+import argparse, glob, hashlib, json, os, urllib.parse, urllib.request
 from datetime import datetime, timezone
 
 NE_URL = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_countries.geojson"
 SCHEMA_VERSION = 1
+# App service switches: endpoint URL = on, null = off (Nominatim usage policy). Set by .github/workflows/services.yml
+SERVICES = {"reverse_geocode": "https://nominatim.openstreetmap.org/reverse"}
 
 
 def continents():
@@ -23,6 +25,33 @@ def continents():
         if iso and iso != "-99":
             out[iso] = p["CONTINENT"]
     return out
+
+
+def services(previous):
+    """Switches in the committed manifest.json win over the defaults, so a data build never turns a service back on."""
+    out = dict(SERVICES)
+    if previous and os.path.exists(previous):
+        with open(previous, encoding="utf-8") as f:
+            out.update(json.load(f).get("services") or {})  # "services": null = no switches set
+    return out
+
+
+def set_service(path, name, value):
+    """Rewrite only services.<name> in a manifest.json (services.yml), no data build.
+
+    value: an https URL (on) or "off". Off is stored as null, not removed: a removed key would get the default
+    (on) again at the next data build."""
+    url = None if value == "off" else value
+    assert name in SERVICES, name
+    # Same rule as the app (DataManifest.serviceUrl): https, a host, no user info, query or fragment.
+    u = urllib.parse.urlsplit(url or "")
+    assert url is None or (u.scheme == "https" and u.hostname and "@" not in u.netloc and not u.query and not u.fragment
+                           and not any(c.isspace() for c in url)), value
+    with open(path, encoding="utf-8") as f:
+        m = json.load(f)
+    m["services"] = {**(m.get("services") or {}), name: url}
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(m, f, ensure_ascii=False, indent=2)
 
 
 def sha256(path):
@@ -39,6 +68,7 @@ def main():
     ap.add_argument("--build", required=True)
     ap.add_argument("--repo", required=True)
     ap.add_argument("--tag", required=True)
+    ap.add_argument("--previous", help="manifest.json committed on main; its services switches are kept")
     a = ap.parse_args()
 
     cmap = continents()
@@ -87,6 +117,7 @@ def main():
         "created": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "regions": [c["iso"] for c in countries],
         "files": files,
+        "services": services(a.previous),  # additive in schema_version 1: older apps ignore unknown keys
         "attribution": "© OpenStreetMap contributors",
         "licence": "ODbL-1.0",
         "licence_url": "https://opendatacommons.org/licenses/odbl/1-0/",
