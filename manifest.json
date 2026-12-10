@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "build": "20261209-4",
-  "tag": "data-20261209-4",
-  "created": "2026-12-09T22:17:50Z",
+  "build": "20261210-8",
+  "tag": "data-20261210-8",
+  "created": "2026-12-10T23:51:46Z",
   "regions": [
     "AT",
     "CZ",
@@ -16,23 +16,23 @@
   ],
   "files": {
     "protected_areas": {
-      "name": "protected-areas-20261209-4.pmtiles",
-      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261209-4/protected-areas-20261209-4.pmtiles",
-      "bytes": 24610985,
-      "sha256": "f6e3f7844c8b26136234f928038976a3dab5f9e3ea5a532d47f1e4d1127ece75",
+      "name": "protected-areas-20261210-8.pmtiles",
+      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261210-8/protected-areas-20261210-8.pmtiles",
+      "bytes": 24611806,
+      "sha256": "99535adf583a246ca72df50a584a00dee887caa84d9020b02ec63437ea9fbdeb",
       "source_layer": "protected_areas"
     },
     "stats": {
-      "name": "stats-20261209-4.json",
-      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261209-4/stats-20261209-4.json",
-      "bytes": 245024,
-      "sha256": "42cf8c0dc5597fd48d20d0c2ba47be53d83290263f0f6dd76b866e96d13ea5e0"
+      "name": "stats-20261210-8.json",
+      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261210-8/stats-20261210-8.json",
+      "bytes": 245012,
+      "sha256": "8cd41fe12b9ffba25bf9bfd6c3caf532e85a4be3faedc3eccd5d52906aa5fbd3"
     },
     "routes": {
-      "name": "routes-20261209-4.pmtiles",
-      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261209-4/routes-20261209-4.pmtiles",
-      "bytes": 255722239,
-      "sha256": "270b12c2724da76f6b1d2ea034a90b43489e94d4d3a0bc0e08835a89911ba6c2",
+      "name": "routes-20261210-8.pmtiles",
+      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261210-8/routes-20261210-8.pmtiles",
+      "bytes": 143752244,
+      "sha256": "f3afbafe8a908901a9a1e67409532b86532ec389420f45dcf2d07e36f374385d",
       "source_layer": "routes"
     }
   },
