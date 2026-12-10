@@ -1,9 +1,11 @@
-"""Print tile count and tile sizes per zoom of a PMTiles v3 file (stdlib only), largest tile with z/x/y.
+"""Print file size, and tile count and tile sizes per zoom of a PMTiles v3 file (stdlib only): total, average, p95 and
+largest tile with z/x/y.
 
 Usage: tile_stats.py FILE.pmtiles [...]
-Sizes are the stored (compressed) tile bytes, i.e. what the app downloads per tile.
+Sizes are the stored (compressed) tile bytes, i.e. what the app downloads per tile. A tile shared by several tile ids
+(run length) is counted once per id.
 """
-import gzip, struct, sys
+import gzip, math, os, struct, sys
 
 
 def varints(buf):
@@ -62,17 +64,20 @@ def stats(path):
         assert b[:7] == b"PMTiles" and b[7] == 3, "not PMTiles v3"
         root_off, root_len, _, _, leaf_off = struct.unpack_from("<5Q", b, 8)
         h = {"leaf_off": leaf_off, "icomp": b[97]}
-        per = {}
+        per = {}  # zoom -> [tiles, bytes, (largest, "z/x/y"), [sizes]]
         for tid, n in entries(f, h, root_off, root_len):
             z, x, y = zxy(tid)
-            c = per.setdefault(z, [0, 0, (0, None)])
-            c[0] += 1; c[1] += n
+            c = per.setdefault(z, [0, 0, (0, None), []])
+            c[0] += 1; c[1] += n; c[3].append(n)
             if n > c[2][0]:
                 c[2] = (n, f"{z}/{x}/{y}")
-    print(path)
+    tiles, total = sum(c[0] for c in per.values()), sum(c[1] for c in per.values())
+    print(f"{path}: {os.path.getsize(path):,} bytes, {tiles:,} tiles, {total:,} tile bytes")
     for z in sorted(per):
-        cnt, tot, (mx, at) = per[z]
-        print(f"  z{z:<2} {cnt:>7} tiles  avg {tot / cnt / 1024:8.1f} KiB  max {mx / 1024:8.1f} KiB at {at}")
+        cnt, tot, (mx, at), sizes = per[z]
+        p95 = sorted(sizes)[math.ceil(0.95 * cnt) - 1]
+        print(f"  z{z:<2} {cnt:>7} tiles  total {tot / 2**20:8.1f} MiB  avg {tot / cnt / 1024:7.1f} KiB  "
+              f"p95 {p95 / 1024:7.1f} KiB  max {mx / 1024:7.1f} KiB at {at}")
     return per
 
 

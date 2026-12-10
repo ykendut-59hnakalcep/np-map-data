@@ -9,6 +9,10 @@ on:
         description: "Build and measure only: no release, no manifest commit"
         type: boolean
         default: false
+      route_variants:
+        description: "Dry run only: also build tippecanoe variants of the routes file and print their tile sizes (scripts/route_variants.sh)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write          # create releases and commit manifest.json
@@ -99,6 +103,11 @@ jobs:
         run: |
           ls -l work/*.pmtiles work/*.json && du -sh work && df -h .
           python scripts/tile_stats.py work/*.pmtiles
+
+      # Measurement from the same extract (no second 75-min region build); outputs stay on the runner, never released.
+      - name: Route tile variants
+        if: ${{ inputs.route_variants && inputs.dry_run }}
+        run: bash scripts/route_variants.sh work/all.routes.geojsonseq variants
 
       # Releases only from main and never in a dry run: a release changes what installed apps show.
       - name: Publish release (new tag and file names every build, never overwritten)
