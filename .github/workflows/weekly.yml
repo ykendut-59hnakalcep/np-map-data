@@ -86,8 +86,9 @@ jobs:
 
       - name: Make routes PMTiles
         run: |
-          python scripts/merge_features.py work/all.routes.geojsonseq work/*-routes.geojsonseq
-          # z8-z14; lwn and routes without network carry "tippecanoe": {"minzoom": 10} (build_region.py)
+          # One feature per segment and colour with slot/slots for side-by-side drawing; joins the regions' ways
+          python scripts/route_segments.py work/all.routes.geojsonseq work
+          # z8-z14; lwn and routes without network carry "tippecanoe": {"minzoom": 10} (route_segments.py)
           ~/tippecanoe/tippecanoe -q -o "work/routes-$BUILD.pmtiles" -l routes \
             -Z8 -z14 --drop-smallest-as-needed --force work/all.routes.geojsonseq
 

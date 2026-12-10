@@ -6,7 +6,7 @@ Always checks <WORK>/HU-*.{json,geojsonseq}; if present also the merged files, P
 import json, os, sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
-from build_region import distance_km, osmc_color  # noqa: E402
+from build_region import distance_km, osmc_color, route_color  # noqa: E402
 
 work = sys.argv[1]
 
@@ -23,6 +23,10 @@ def near(a, b):
 # Parsers
 assert osmc_color("Blue:white:blue_bar") == "blue" and osmc_color("grey:white") == "gray"
 assert osmc_color("violet:white") is None and osmc_color("") is None and osmc_color(None) is None
+assert osmc_color("black:blue:blue_rectangle") == "blue" and osmc_color("white::white_dot:1:black") == "white"
+assert osmc_color("black:white:black_bar") == "black" and osmc_color("black") == "black" and osmc_color("red:white:blue_bar") == "red"
+assert route_color({"jel": "kt"}) == "blue" and route_color({"jel": "t"}) is None and route_color({"colour": "Grey"}) == "gray"
+assert route_color({"osmc:symbol": "red:white:red_bar", "colour": "blue", "jel": "z"}) == "red" and route_color({}) is None
 assert distance_km("12,5 km") == 12.5 and distance_km("800 m") == 0.8 and distance_km("3") == 3.0
 assert distance_km("1 mi") == 1.61 and distance_km("about 5 km") is None and distance_km(None) is None
 
@@ -35,30 +39,69 @@ assert [s["iso3166_2"] for s in st["subdivisions"]] == ["HU-AA", "HU-BB"]
 areas = read_seq("HU-features.geojsonseq")
 assert len(areas) == 3 and "Cultural C (excluded)" not in {a["properties"].get("name") for a in areas.values()}
 
-# Routes (Q10, G21): bicycle excluded, super-route without ways skipped, repeated member used once
-routes = read_seq("HU-routes.geojsonseq")
-assert sorted(routes) == ["r5", "r6", "r9"], sorted(routes)
-e, foot, odd = routes["r5"], routes["r6"], routes["r9"]
-assert e["properties"] == {"osm_id": "r5", "name": "Trail E", "name:hu": "E túra", "ref": "K", "network": "rwn",
-                           "osmc_color": "blue", "distance": 12.5}, e["properties"]
-assert e["geometry"]["type"] == "LineString" and sorted(x for x, _ in e["geometry"]["coordinates"]) == [19.1, 19.3, 19.5, 19.9]
-assert "tippecanoe" not in e
-assert foot["properties"] == {"osm_id": "r6", "network": "lwn", "osmc_color": "gray", "distance": 0.8}, foot["properties"]
-assert foot["tippecanoe"] == {"minzoom": 10}
-assert odd["properties"] == {"osm_id": "r9", "name": "Odd colour", "network": "nwn"}, odd["properties"]
+# Routes (Q10, G21): bicycle excluded, super-route without ways skipped, repeated member used once, colour fallbacks
+with open(os.path.join(work, "HU-route-rels.json"), encoding="utf-8") as f:
+    rels = json.load(f)
+assert sorted(rels) == ["r10", "r11", "r12", "r13", "r14", "r5", "r6", "r9"], sorted(rels)
+assert rels["r5"] == {"osm_id": "r5", "name": "Trail E", "name:hu": "E túra", "ref": "K", "network": "rwn",
+                      "osmc_color": "blue", "distance": 12.5}, rels["r5"]
+assert rels["r6"] == {"osm_id": "r6", "network": "lwn", "osmc_color": "gray", "distance": 0.8}, rels["r6"]
+assert rels["r9"] == {"osm_id": "r9", "name": "Odd colour", "network": "nwn"}, rels["r9"]
+assert rels["r10"] == {"osm_id": "r10", "name": "Jel blue", "network": "lwn", "osmc_color": "blue"}, rels["r10"]
+assert rels["r11"] == {"osm_id": "r11", "ref": "R", "network": "rwn", "osmc_color": "red"}, rels["r11"]
+assert rels["r12"] == {"osm_id": "r12", "osmc_color": "yellow"}, rels["r12"]
+assert rels["r13"] == {"osm_id": "r13", "ref": "K+", "network": "lwn", "osmc_color": "blue"}, rels["r13"]
+assert rels["r14"] == {"osm_id": "r14", "network": "rwn", "osmc_color": "green"}, rels["r14"]
+# Routes per way with their direction: 1 along the way, -1 against it, 0 unknown (way_directions)
+with open(os.path.join(work, "HU-route-ways.geojsonseq"), encoding="utf-8") as f:
+    ways = {tuple(w["geometry"]["coordinates"][0]): w["properties"]["routes"] for w in map(json.loads, f)}
+assert ways == {(19.1, 47.5): {"r13": 0, "r5": 1, "r9": 0}, (19.5, 47.5): {"r5": 1, "r6": 0},          # wa, wb
+                (19.1, 47.6): {"r10": -1, "r11": 1, "r12": 1}, (19.7, 47.6): {"r10": 1, "r11": -1, "r12": -1},  # wc, wd
+                (20.2, 47.3): {"r14": 0}}, ways                                                         # ring
 print("region outputs OK")
 
-# Merge (the CI test feeds HU-routes twice and HU-features twice): one feature per osm_id, same geometry
-for merged, single in (("all.geojsonseq", areas), ("all.routes.geojsonseq", routes)):
-    if os.path.exists(os.path.join(work, merged)):
-        m = read_seq(merged)
-        with open(os.path.join(work, merged), encoding="utf-8") as f:
-            assert sum(1 for _ in f) == len(single), f"{merged}: duplicate osm_ids"
-        for k, feat in single.items():
-            assert m[k]["properties"] == feat["properties"], k
-            if feat["geometry"]["type"] == "LineString":
-                assert sorted(map(tuple, m[k]["geometry"]["coordinates"])) == sorted(map(tuple, feat["geometry"]["coordinates"])), k
-        print(f"{merged} OK")
+# Merge (the CI test feeds HU-features twice): one feature per osm_id, same properties
+if os.path.exists(os.path.join(work, "all.geojsonseq")):
+    m = read_seq("all.geojsonseq")
+    with open(os.path.join(work, "all.geojsonseq"), encoding="utf-8") as f:
+        assert sum(1 for _ in f) == len(areas), "all.geojsonseq: duplicate osm_ids"
+    assert all(m[k]["properties"] == a["properties"] for k, a in areas.items())
+    print("all.geojsonseq OK")
+
+# Route segments (the CI test adds a neighbouring region XX from tests/make_border.py: border way wb with an extra
+# route r99 and r5's direction unknown there). Each way once, one feature per colour with slot/slots, colours in
+# OSMC_COLORS order, segments along their reference route, rwn+ colours re-slotted at z8-z9
+if os.path.exists(os.path.join(work, "all.routes.geojsonseq")):
+    import shapely  # noqa: E402
+
+    with open(os.path.join(work, "all.routes.geojsonseq"), encoding="utf-8") as f:
+        segs = [json.loads(line) for line in f]
+    ring = [s for s in segs if s["properties"]["osm_ids"] == "r14"]
+    assert len(ring) == 1 and ring[0]["properties"] == {"osmc_color": "green", "network": "rwn", "osm_ids": "r14"}, ring
+    rc = ring[0]["geometry"]["coordinates"]
+    assert rc[0] == rc[-1] and shapely.is_ccw(shapely.LineString(rc)) and "tippecanoe" not in ring[0], ring
+    assert {tuple(c) for c in rc} == {(20.2, 47.3), (20.3, 47.3), (20.3, 47.4), (20.2, 47.4)}, rc
+    got = sorted((json.dumps(s["properties"], sort_keys=True), s["geometry"]["coordinates"], json.dumps(s.get("tippecanoe")))
+                 for s in segs if s is not ring[0])
+    wa, wb = [[19.1, 47.5], [19.3, 47.5], [19.5, 47.5]], [[19.5, 47.5], [19.9, 47.5]]
+    wdc = [[19.7, 47.6], [19.4, 47.6], [19.1, 47.6]]  # reference r10 runs wd then wc: east to west
+    z10, z9 = {"minzoom": 10}, {"maxzoom": 9}
+    want = sorted((json.dumps(p, sort_keys=True), g, json.dumps(t)) for p, g, t in [
+        # wa: r5 (rwn, K) and r13 (lwn, K+) are both blue: one line, best network, refs joined, ids in numeric order
+        ({"osmc_color": "blue", "network": "rwn", "ref": "K; K+", "osm_ids": "r5,r13", "slot": 0, "slots": 2}, wa, None),
+        ({"network": "nwn", "osm_ids": "r9", "slot": 1, "slots": 2}, wa, None),
+        # wb: union of HU {r5, r6} and XX {r5, r6, r99}; r5's direction from HU wins over XX's unknown
+        ({"osmc_color": "blue", "network": "rwn", "ref": "K", "osm_ids": "r5"}, wb, z9),
+        ({"osmc_color": "red", "network": "lwn", "ref": "X", "osm_ids": "r99", "slot": 0, "slots": 3}, wb, z10),
+        ({"osmc_color": "blue", "network": "rwn", "ref": "K", "osm_ids": "r5", "slot": 1, "slots": 3}, wb, z10),
+        ({"osmc_color": "gray", "network": "lwn", "osm_ids": "r6", "slot": 2, "slots": 3}, wb, z10),
+        ({"osmc_color": "red", "network": "rwn", "ref": "R", "osm_ids": "r11"}, wdc, z9),
+        ({"osmc_color": "red", "network": "rwn", "ref": "R", "osm_ids": "r11", "slot": 0, "slots": 3}, wdc, z10),
+        ({"osmc_color": "blue", "network": "lwn", "osm_ids": "r10", "slot": 1, "slots": 3}, wdc, z10),
+        ({"osmc_color": "yellow", "osm_ids": "r12", "slot": 2, "slots": 3}, wdc, z10),
+    ])
+    assert got == want, "\n".join(map(str, got))
+    print("all.routes.geojsonseq OK")
 
 # PMTiles headers (v3: min_zoom at byte 100, max_zoom at 101) and manifest
 man_path = os.path.join(work, "manifest.json")

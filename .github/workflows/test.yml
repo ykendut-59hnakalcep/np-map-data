@@ -48,10 +48,11 @@ jobs:
           python scripts/build_region.py --pbf work/fx.osm --iso HU --subdivision-admin-level 6 --out work
           python tests/check_fixture.py work
 
-      - name: Merge (each file twice, as at a border), PMTiles, manifest, check
+      - name: Merge (areas twice, routes with a neighbouring region XX, as at a border), PMTiles, manifest, check
         run: |
           python scripts/merge_features.py work/all.geojsonseq work/HU-features.geojsonseq work/HU-features.geojsonseq
-          python scripts/merge_features.py work/all.routes.geojsonseq work/HU-routes.geojsonseq work/HU-routes.geojsonseq
+          python tests/make_border.py work
+          python scripts/route_segments.py work/all.routes.geojsonseq work
           ~/tippecanoe/tippecanoe -q -o work/protected-areas-test.pmtiles -l protected_areas \
             -zg --drop-smallest-as-needed --extend-zooms-if-still-dropping --force work/all.geojsonseq
           ~/tippecanoe/tippecanoe -q -o work/routes-test.pmtiles -l routes \
