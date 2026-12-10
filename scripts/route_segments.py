@@ -16,6 +16,7 @@ feature per distinct colour; routes of the same colour share that line:
 Colours are ordered as build_region.OSMC_COLORS, no colour last. Colours whose best network is lwn or none exist only
 from z10; a segment that also has rwn+ colours gets a z8-z9 copy of those with their own slots, so they are not
 offset next to a line that is not drawn yet.
+Limitation: ways whose route direction is unknown (0) are merged apart from the known ones and turned west to east, so a chain can split and colours can swap sides there.
 """
 import json, math, os, sys
 from glob import glob
