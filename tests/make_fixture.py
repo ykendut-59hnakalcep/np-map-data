@@ -40,5 +40,17 @@ route([("w", wb)], {"route": "foot", "network": "lwn", "osmc:symbol": "Grey:whit
 route([("w", wa)], {"route": "bicycle", "network": "lcn", "name": "Cycle (excluded)"})
 route([("r", r_e)], {"route": "hiking", "network": "iwn", "osmc:symbol": "red:white:red_bar", "name": "Super (no ways)"})
 route([("w", wa)], {"route": "hiking", "network": "nwn", "osmc:symbol": "violet:white", "name": "Odd colour"})
+# Colour fallbacks and side-by-side slots: wc and wd carry the same three routes and meet at mid2; wd runs against wc.
+# The reference route r10 (lowest id) runs wd then wc, east to west, so the joined line must run east to west too.
+mid2 = node(19.4, 47.6)
+wc = way([node(19.1, 47.6), mid2])
+wd = way([node(19.7, 47.6), mid2])
+route([("w", wd), ("w", wc)], {"route": "hiking", "network": "lwn", "jel": "kt", "name": "Jel blue"})                   # r10
+route([("w", wc), ("w", wd)], {"route": "hiking", "network": "rwn", "osmc:symbol": "black:white:red_bar", "colour": "green", "ref": "R"})  # r11
+route([("w", wc), ("w", wd)], {"route": "hiking", "osmc:symbol": "violet:white", "colour": "Yellow;red"})               # r12
+# Same colour as r5 on wa: one blue line for both
+route([("w", wa)], {"route": "hiking", "network": "lwn", "osmc:symbol": "blue:white:blue_cross", "ref": "K+"})           # r13
+# Single closed way drawn clockwise: direction unknown, so the segment must come out counter-clockwise
+route([("w", way(list(reversed(ring(20.2, 47.3, 20.3, 47.4)))))], {"route": "hiking", "network": "rwn", "osmc:symbol": "green:white:green_bar"})  # r14
 with open(sys.argv[1], "w", encoding="utf-8") as f:
     f.write('<?xml version="1.0" encoding="UTF-8"?><osm version="0.6">' + "".join(nodes + ways + rels) + "</osm>")

@@ -1,26 +1,13 @@
-"""Merge per-region GeoJSONSeq files into one, exactly one feature per osm_id.
+"""Merge per-region protected-area GeoJSONSeq files into one, exactly one feature per osm_id.
 
 Geofabrik extracts overlap at country borders: ways and multipolygons that cross a border are complete (identical)
-in both extracts, so for areas any copy is right (the longest line = most vertices is kept). Route relations only
-hold the ways inside each extract, so line copies are united and merged into one geometry.
+in both extracts, so any copy is right (the longest line = most vertices is kept). Routes are merged by
+route_segments.py.
 
 Usage: merge_features.py OUT IN [IN ...]
 """
 import json, sys
 from collections import Counter
-
-import shapely
-import shapely.geometry
-
-
-def merge(copies):
-    """copies: JSON lines of one osm_id. Returns one JSON line."""
-    feats = [json.loads(c) for c in copies]
-    if all(f["geometry"]["type"] in ("LineString", "MultiLineString") for f in feats):
-        g = shapely.line_merge(shapely.unary_union([shapely.geometry.shape(f["geometry"]) for f in feats]))
-        feats[0]["geometry"] = shapely.geometry.mapping(g)
-        return json.dumps(feats[0], ensure_ascii=False)
-    return max(copies, key=len)
 
 
 def main(out, inputs):
@@ -41,7 +28,7 @@ def main(out, inputs):
                     else:
                         dups.setdefault(osm_id, []).append(line)
         for copies in dups.values():  # insertion order: same input gives the same output
-            o.write(merge(copies) + "\n"); written += 1
+            o.write(max(copies, key=len) + "\n"); written += 1
     # Check: one feature per osm_id
     assert written == len(count), f"wrote {written} features for {len(count)} osm_ids"
     print(f"{out}: {written} features from {sum(count.values())} ({len(dups)} osm_ids in more than one region merged)",

@@ -9,6 +9,10 @@ on:
         description: "Build and measure only: no release, no manifest commit"
         type: boolean
         default: false
+      route_variants:
+        description: "Dry run only: also build tippecanoe variants of the routes file and print their tile sizes (scripts/route_variants.sh)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write          # create releases and commit manifest.json
@@ -86,10 +90,16 @@ jobs:
 
       - name: Make routes PMTiles
         run: |
-          python scripts/merge_features.py work/all.routes.geojsonseq work/*-routes.geojsonseq
-          # z8-z14; lwn and routes without network carry "tippecanoe": {"minzoom": 10} (build_region.py)
+          # One feature per segment and colour with slot/slots for side-by-side drawing; joins the regions' ways
+          python scripts/route_segments.py work/all.routes.geojsonseq work
+          # z8-z13 at detail 13 (same grid as z14 at the default 12; MapLibre overzooms z14+), ref only from z11,
+          # osm_ids only from z12 (the app reads neither below): 144 MB instead of 228 MB, same look (variant run
+          # 48635455204, research "2026-12-10 Route tiles size and world scale").
+          # lwn and routes without network carry "tippecanoe": {"minzoom": 10} (route_segments.py)
           ~/tippecanoe/tippecanoe -q -o "work/routes-$BUILD.pmtiles" -l routes \
-            -Z8 -z14 --drop-smallest-as-needed --force work/all.routes.geojsonseq
+            -Z8 -z13 -d13 --drop-smallest-as-needed --force \
+            -j '{"routes":["all",["attribute-filter","ref",[">=","$zoom",11]],["attribute-filter","osm_ids",[">=","$zoom",12]]]}' \
+            work/all.routes.geojsonseq
 
       - name: Write stats and manifest
         # --previous: keeps services switches set by services.yml (same concurrency group, so never changed mid-build)
@@ -99,6 +109,11 @@ jobs:
         run: |
           ls -l work/*.pmtiles work/*.json && du -sh work && df -h .
           python scripts/tile_stats.py work/*.pmtiles
+
+      # Measurement from the same extract (no second 75-min region build); outputs stay on the runner, never released.
+      - name: Route tile variants
+        if: ${{ inputs.route_variants && inputs.dry_run }}
+        run: bash scripts/route_variants.sh work/all.routes.geojsonseq variants
 
       # Releases only from main and never in a dry run: a release changes what installed apps show.
       - name: Publish release (new tag and file names every build, never overwritten)

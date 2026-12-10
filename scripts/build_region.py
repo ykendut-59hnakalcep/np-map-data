@@ -5,7 +5,10 @@ Rules: vault decisions "2026-12-08 Protected areas and statistics definitions" (
 
 Outputs (in --out):
   <iso>-features.geojsonseq   one feature per protected area (OSM object), input for tippecanoe
-  <iso>-routes.geojsonseq     one line feature per route=hiking|foot relation, input for tippecanoe
+  <iso>-route-ways.geojsonseq one line feature per member way of a route=hiking|foot relation:
+                              {way, routes: {osm_id: 1 along the way / -1 against / 0 unknown}};
+                              scripts/route_segments.py turns all regions' ways into the tippecanoe input
+  <iso>-route-rels.json       {osm_id: properties} of those relations
   <iso>-stats.json            country + subdivision statistics (continent added by merge step)
 """
 import argparse, json, math, re, sys
@@ -18,7 +21,7 @@ import shapely.geometry
 import shapely.prepared
 from shapely import wkb
 from shapely.ops import unary_union
-from pyproj import Geod, Transformer
+from pyproj import Transformer
 
 CATEGORIES = ["Ia", "Ib", "II", "III", "IV", "V", "VI", "non_iucn"]  # strictest first (Q2)
 CLASS_MAP = {"1": "Ia", "1a": "Ia", "1b": "Ib", "2": "II", "3": "III", "4": "IV", "5": "V", "6": "VI",
@@ -28,15 +31,32 @@ NAME_LANGS = ["en", "hu", "de", "sk", "cs", "pl"]
 TO_EA = Transformer.from_crs("EPSG:4326", "EPSG:6933", always_xy=True)
 ROUTE_TYPES = {"hiking", "foot"}             # Q10
 NETWORKS = {"iwn", "nwn", "rwn", "lwn"}      # Q10; other values are dropped
-OSMC_COLORS = {"red", "blue", "green", "yellow", "black", "white", "orange", "purple", "brown", "gray"}  # G21
-LOCAL_MINZOOM = 10                           # lwn and routes without a known network start at z10
+# G21. The order is also the left-to-right slot order where routes share a way (route_segments.py).
+OSMC_COLORS = ("red", "blue", "green", "yellow", "black", "white", "orange", "purple", "brown", "gray")
+JEL_COLORS = {"k": "blue", "p": "red", "s": "yellow", "z": "green"}  # HU jel=*: first letter = kék, piros, sárga, zöld
+
+
+def known_color(value):
+    """Colour name normalised to OSMC_COLORS, else None."""
+    c = (value or "").strip().lower()
+    c = {"grey": "gray"}.get(c, c)
+    return c if c in OSMC_COLORS else None
 
 
 def osmc_color(symbol):
-    """Waycolor (first part) of osmc:symbol, normalised to OSMC_COLORS, else None."""
-    c = (symbol or "").split(":", 1)[0].strip().lower()
-    c = {"grey": "gray"}.get(c, c)
-    return c if c in OSMC_COLORS else None
+    """Waycolor (first part) of osmc:symbol, normalised to OSMC_COLORS, else None. Waycolor black or white with a
+    coloured foreground (e.g. black:blue:blue_rectangle, common in DE) gives the foreground colour, the colour hikers see."""
+    parts = (symbol or "").split(":")
+    c = known_color(parts[0])
+    fg = known_color(parts[2].split("_", 1)[0]) if len(parts) > 2 else None
+    return fg if c in ("black", "white") and fg not in (None, "black", "white") else c
+
+
+def route_color(t):
+    """Marked colour of a route: osmc:symbol, else the colour tag (first value), else the HU jel tag; else None."""
+    jel = (t.get("jel") or "").strip().lower()
+    return (osmc_color(t.get("osmc:symbol")) or known_color((t.get("colour") or "").split(";", 1)[0])
+            or JEL_COLORS.get(jel[:1]))
 
 
 def distance_km(value):
@@ -64,7 +84,7 @@ def route_props(rid, t):
         props["ref"] = t.get("ref")
     if t.get("network") in NETWORKS:
         props["network"] = t.get("network")
-    c = osmc_color(t.get("osmc:symbol"))
+    c = route_color(t)
     if c:
         props["osmc_color"] = c
     d = distance_km(t.get("distance"))
@@ -97,6 +117,19 @@ def prefilter(pbf, out_pbf):
                 if o.tags.get("type") == "route":
                     routes[o.id] = (route_props(o.id, o.tags), [m.ref for m in o.members if m.type == "w"])
     return routes
+
+
+def way_directions(way_ids, lines):
+    """Per member way (member order): 1 if the route runs along the way's node order, -1 against it, 0 if no
+    neighbouring member way touches it (gap, single way, ring). lines: {way id: LineString}."""
+    ends = [(lines[w].coords[0], lines[w].coords[-1]) for w in way_ids]
+    dirs = []
+    for i, (a, b) in enumerate(ends):
+        prev_end = (ends[i - 1][1],) if i and dirs[-1] == 1 else (ends[i - 1][0],) if i and dirs[-1] == -1 \
+            else ends[i - 1] if i else ()
+        nxt = ends[i + 1] if i + 1 < len(ends) else ()
+        dirs.append(1 if a in prev_end else -1 if b in prev_end else 1 if b in nxt else -1 if a in nxt else 0)
+    return dirs
 
 
 def category(tags):
@@ -220,26 +253,27 @@ def main():
         for _, _, props, g in h.areas:
             f.write(json.dumps({"type": "Feature", "properties": props, "geometry": shapely.geometry.mapping(g)}, ensure_ascii=False) + "\n")
 
-    # Routes: one feature per relation (ways shared by several routes are repeated; offsets are drawn by the app).
+    # Routes: each member way once with the relations it belongs to and their direction on it (way_directions);
+    # route_segments.py builds the drawn lines after all regions are read (ways on a border are in two extracts).
     # Super-routes (relations of relations) have no ways of their own and are skipped; their child routes are kept.
-    geod, by_net, km_total, written = Geod(ellps="WGS84"), {}, 0.0, 0
-    with open(out / f"{args.iso}-routes.geojsonseq", "w", encoding="utf-8") as f:
-        for rid, (props, way_ids) in sorted(routes.items()):
-            parts = [h.ways[w] for w in dict.fromkeys(way_ids) if w in h.ways]
-            if not parts:
-                continue
-            g = shapely.line_merge(shapely.MultiLineString(parts))
-            feat = {"type": "Feature", "properties": props, "geometry": shapely.geometry.mapping(g)}
-            if props.get("network") not in ("iwn", "nwn", "rwn"):
-                feat["tippecanoe"] = {"minzoom": LOCAL_MINZOOM}
-            f.write(json.dumps(feat, ensure_ascii=False) + "\n")
-            written += 1
+    way_routes, by_net = {}, {}
+    for rid, (props, way_ids) in routes.items():
+        present = [w for w in dict.fromkeys(way_ids) if w in h.ways]
+        for w, d in zip(present, way_directions(present, h.ways)):
+            way_routes.setdefault(w, {})[props["osm_id"]] = d
+        if present:
             net = props.get("network", "none")
             by_net[net] = by_net.get(net, 0) + 1
-            km_total += geod.geometry_length(g) / 1000
-    print(f"{args.iso}: {written} route features ({len(routes) - written} without ways), by network {by_net}, "
-          f"{km_total:,.0f} km of line (shared ways counted per route)", file=sys.stderr)
-    assert written > 0 or not routes, "route relations found but no route geometry built"
+    rels = {p["osm_id"]: p for p, way_ids in routes.values() if any(w in way_routes for w in way_ids)}
+    with open(out / f"{args.iso}-route-ways.geojsonseq", "w", encoding="utf-8") as f:
+        for w in sorted(way_routes):
+            props = {"way": w, "routes": dict(sorted(way_routes[w].items()))}
+            f.write(json.dumps({"type": "Feature", "properties": props, "geometry": shapely.geometry.mapping(h.ways[w])}) + "\n")
+    with open(out / f"{args.iso}-route-rels.json", "w", encoding="utf-8") as f:
+        json.dump(dict(sorted(rels.items())), f, ensure_ascii=False)
+    print(f"{args.iso}: {len(rels)} routes with ways ({len(routes) - len(rels)} without), {len(way_routes)} member ways, "
+          f"by network {by_net}", file=sys.stderr)
+    assert rels or not routes, "route relations found but no route geometry built"
 
     country_ea = shapely.make_valid(ea(h.country))
     items_ea, records = [], []
