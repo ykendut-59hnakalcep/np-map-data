@@ -8,17 +8,17 @@ way found in several regions is kept once with the union of its routes (a known 
 
 A segment is a chain of ways with the same routes (shapely.line_merge). It runs in the direction of its reference
 route (lowest relation id among its routes), so a colour keeps its side along that route. Each segment gives one
-feature per distinct colour (cycling: per distinct colour and route type); routes of the same colour share that line:
-  osmc_color   colour of those routes (absent: no known colour, the app colours by network)
+feature per distinct drawn colour (drawn()); routes the app draws in the same colour share that line:
+  osmc_color   hiking only: colour of those routes (absent: no known colour, the app colours by network)
   route        cycling only: bicycle or mtb
   network      most important network among them (iwn > nwn > rwn > lwn, cycling icn > ncn > rcn > lcn; absent: none)
   ref          their distinct refs, joined with "; " (absent: none)
   name         cycling only: their distinct names, joined with "; " (absent: none)
   osm_ids      their relation ids, "r1,r2" (numeric order)
   slot, slots  position (0 = leftmost, looking along the line) and number of colours on the segment; absent if 1
-Colours are ordered as build_region.OSMC_COLORS, no colour last (then bicycle before mtb). Colours whose best network
-is lwn/lcn or none exist only from z10; a segment that also has rwn+/rcn+ colours gets a z8-z9 copy of those with
-their own slots, so they are not offset next to a line that is not drawn yet.
+Slots are ordered as DRAWN_ORDER. Colours whose best network is lwn/lcn or none exist only from z10; a segment that
+also has rwn+/rcn+ colours gets a z8-z9 copy of those with their own slots, so they are not offset next to a line that
+is not drawn yet.
 Limitation: ways whose route direction is unknown (0) are merged apart from the known ones and turned west to east, so a chain can split and colours can swap sides there.
 """
 import json, math, os, sys
@@ -33,7 +33,9 @@ from build_region import OSMC_COLORS  # noqa: E402
 
 RANK = {"iwn": 4, "nwn": 3, "rwn": 2, "lwn": 1, "icn": 4, "ncn": 3, "rcn": 2, "lcn": 1}
 LOCAL_MINZOOM = 10
-ORDER = {c: i for i, c in enumerate(OSMC_COLORS)}
+# Left-to-right slot order of the drawn colours: waymark colours, then no-colour hiking lines by network; cycling by
+# network, mtb last.
+DRAWN_ORDER = {c: i for i, c in enumerate(OSMC_COLORS + ("iwn", "nwn", "rwn", "lwn", "icn", "ncn", "rcn", "lcn", "mtb"))}
 
 
 def rid(osm_id):
@@ -61,19 +63,29 @@ def read(work, prefix="route"):
     return ways, rels
 
 
-def slots(route_ids, rels, with_names=False):
-    """Ordered slots of a way: ((colour, route type, network, refs, names, osm_ids), ...), one per distinct colour and
-    route type ("" = none; hiking relations carry no route type). names only if with_names (cycling)."""
+def drawn(p, cycling=False):
+    """The colour the app draws a route in, as a DRAWN_ORDER key; routes with the same key share one line.
+    Must match np-map RouteLayer.kt routeColor() (hiking: osmc_color, else network, none = lwn) and CyclingLayer.kt
+    cyclingColor() (cycling: mtb always one colour, else network, none = lcn; osmc_color ignored)."""
+    if cycling:
+        return "mtb" if p.get("route") == "mtb" else p.get("network") or "lcn"
+    return p.get("osmc_color") or p.get("network") or "lwn"
+
+
+def slots(route_ids, rels, cycling=False):
+    """Ordered slots of a way: ((colour, route type, network, refs, names, osm_ids), ...), one per drawn colour
+    (drawn()). colour: osmc_color (hiking only, "" = none); route type and names: cycling only."""
     by_col = {}
     for r in sorted(route_ids, key=rid):
-        by_col.setdefault((rels[r].get("osmc_color", ""), rels[r].get("route", "")), []).append(rels[r])
+        by_col.setdefault(drawn(rels[r], cycling), []).append(rels[r])
     out = []
-    for c, kind in sorted(by_col, key=lambda k: (ORDER.get(k[0], len(ORDER)), k[1])):
-        ps = by_col[c, kind]
+    for key in sorted(by_col, key=DRAWN_ORDER.__getitem__):  # KeyError = a colour or network the app does not know
+        ps = by_col[key]
         net = max((p.get("network", "") for p in ps), key=lambda n: RANK.get(n, 0))
         refs = "; ".join(sorted({p["ref"] for p in ps if p.get("ref")}))
-        names = "; ".join(sorted({p["name"] for p in ps if p.get("name")})) if with_names else ""
-        out.append((c, kind, net, refs, names, ",".join(p["osm_id"] for p in ps)))
+        names = "; ".join(sorted({p["name"] for p in ps if p.get("name")})) if cycling else ""
+        out.append(("" if cycling else ps[0].get("osmc_color", ""), ps[0].get("route", ""), net, refs, names,
+                    ",".join(p["osm_id"] for p in ps)))
     return tuple(out)
 
 

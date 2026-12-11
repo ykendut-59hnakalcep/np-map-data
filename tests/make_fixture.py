@@ -59,5 +59,12 @@ route([("w", wb)], {"route": "mtb", "network": "rwn", "colour": "Red", "ref": "M
 route([("w", wa)], {"route": "bicycle", "network": "rcn", "state": "proposed", "name": "Proposed (excluded)"})          # r17
 route([("w", wa)], {"route": "bicycle", "network": "ncn", "ref": "2", "name": "Cycle B"})                              # r18
 route([("w", wa)], {"route": "mtb", "network": "lcn"})                                                                 # r19
+# Slots follow the colour the app draws (route_segments.drawn): cycling by network (r20 shares r18's ncn line despite its
+# colour; icn, ncn, lcn and mtb stay apart), mtb one colour (r21 shares r16's line); hiking without a colour by network
+# (r22 lwn and r23 none share one line next to r9 nwn)
+route([("w", wa)], {"route": "bicycle", "network": "ncn", "colour": "green", "ref": "G"})                             # r20
+route([("w", wb)], {"route": "mtb", "network": "rcn", "colour": "blue", "ref": "M2"})                                  # r21
+route([("w", wa)], {"route": "hiking", "network": "lwn", "ref": "L"})                                                  # r22
+route([("w", wa)], {"route": "hiking", "osmc:symbol": "violet:white:violet_bar"})                                      # r23
 with open(sys.argv[1], "w", encoding="utf-8") as f:
     f.write('<?xml version="1.0" encoding="UTF-8"?><osm version="0.6">' + "".join(nodes + ways + rels) + "</osm>")
