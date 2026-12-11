@@ -37,7 +37,7 @@ wb = way([mid, node(19.9, 47.5)])
 r_e = route([("w", wa), ("w", wb), ("w", wa)], {"route": "hiking", "network": "rwn", "osmc:symbol": "blue:white:blue_bar",
                                                "name": "Trail E", "name:hu": "E túra", "ref": "K", "distance": "12,5 km"})
 route([("w", wb)], {"route": "foot", "network": "lwn", "osmc:symbol": "Grey:white:grey_dot", "distance": "800 m"})
-route([("w", wa)], {"route": "bicycle", "network": "lcn", "name": "Cycle (excluded)"})
+route([("w", wa)], {"route": "bicycle", "network": "lcn", "name": "Cycle A"})                                           # r7, cycling file
 route([("r", r_e)], {"route": "hiking", "network": "iwn", "osmc:symbol": "red:white:red_bar", "name": "Super (no ways)"})
 route([("w", wa)], {"route": "hiking", "network": "nwn", "osmc:symbol": "violet:white", "name": "Odd colour"})
 # Colour fallbacks and side-by-side slots: wc and wd carry the same three routes and meet at mid2; wd runs against wc.
@@ -52,5 +52,12 @@ route([("w", wc), ("w", wd)], {"route": "hiking", "osmc:symbol": "violet:white",
 route([("w", wa)], {"route": "hiking", "network": "lwn", "osmc:symbol": "blue:white:blue_cross", "ref": "K+"})           # r13
 # Single closed way drawn clockwise: direction unknown, so the segment must come out counter-clockwise
 route([("w", way(list(reversed(ring(20.2, 47.3, 20.3, 47.4)))))], {"route": "hiking", "network": "rwn", "osmc:symbol": "green:white:green_bar"})  # r14
+# Cycling (bicycle/mtb, own file): on wa r7, r15, r18 are bicycle without colour (one line: best network, refs and
+# names joined) next to mtb r19; on wb mtb r16 (red, hiking network dropped) next to r15; proposed r17 left out
+route([("w", wa), ("w", wb)], {"route": "bicycle", "network": "icn", "ref": "EV6", "name": "EuroVelo 6"})             # r15
+route([("w", wb)], {"route": "mtb", "network": "rwn", "colour": "Red", "ref": "M1", "name": "MTB red"})               # r16
+route([("w", wa)], {"route": "bicycle", "network": "rcn", "state": "proposed", "name": "Proposed (excluded)"})          # r17
+route([("w", wa)], {"route": "bicycle", "network": "ncn", "ref": "2", "name": "Cycle B"})                              # r18
+route([("w", wa)], {"route": "mtb", "network": "lcn"})                                                                 # r19
 with open(sys.argv[1], "w", encoding="utf-8") as f:
     f.write('<?xml version="1.0" encoding="UTF-8"?><osm version="0.6">' + "".join(nodes + ways + rels) + "</osm>")

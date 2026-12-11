@@ -39,7 +39,8 @@ assert [s["iso3166_2"] for s in st["subdivisions"]] == ["HU-AA", "HU-BB"]
 areas = read_seq("HU-features.geojsonseq")
 assert len(areas) == 3 and "Cultural C (excluded)" not in {a["properties"].get("name") for a in areas.values()}
 
-# Routes (Q10, G21): bicycle excluded, super-route without ways skipped, repeated member used once, colour fallbacks
+# Routes (Q10, G21): bicycle/mtb only in the cycling files, super-route without ways skipped, repeated member used
+# once, colour fallbacks
 with open(os.path.join(work, "HU-route-rels.json"), encoding="utf-8") as f:
     rels = json.load(f)
 assert sorted(rels) == ["r10", "r11", "r12", "r13", "r14", "r5", "r6", "r9"], sorted(rels)
@@ -58,6 +59,18 @@ with open(os.path.join(work, "HU-route-ways.geojsonseq"), encoding="utf-8") as f
 assert ways == {(19.1, 47.5): {"r13": 0, "r5": 1, "r9": 0}, (19.5, 47.5): {"r5": 1, "r6": 0},          # wa, wb
                 (19.1, 47.6): {"r10": -1, "r11": 1, "r12": 1}, (19.7, 47.6): {"r10": 1, "r11": -1, "r12": -1},  # wc, wd
                 (20.2, 47.3): {"r14": 0}}, ways                                                         # ring
+# Cycling (bicycle/mtb): own files, route type kept, cycling networks only (r16's rwn dropped), proposed r17 left out
+with open(os.path.join(work, "HU-cycling-rels.json"), encoding="utf-8") as f:
+    crels = json.load(f)
+assert crels == {
+    "r7": {"osm_id": "r7", "name": "Cycle A", "route": "bicycle", "network": "lcn"},
+    "r15": {"osm_id": "r15", "name": "EuroVelo 6", "route": "bicycle", "ref": "EV6", "network": "icn"},
+    "r16": {"osm_id": "r16", "name": "MTB red", "route": "mtb", "ref": "M1", "osmc_color": "red"},
+    "r18": {"osm_id": "r18", "name": "Cycle B", "route": "bicycle", "ref": "2", "network": "ncn"},
+    "r19": {"osm_id": "r19", "route": "mtb", "network": "lcn"}}, crels
+with open(os.path.join(work, "HU-cycling-ways.geojsonseq"), encoding="utf-8") as f:
+    cways = {tuple(w["geometry"]["coordinates"][0]): w["properties"]["routes"] for w in map(json.loads, f)}
+assert cways == {(19.1, 47.5): {"r7": 0, "r15": 1, "r18": 0, "r19": 0}, (19.5, 47.5): {"r15": 1, "r16": 0}}, cways
 print("region outputs OK")
 
 # Merge (the CI test feeds HU-features twice): one feature per osm_id, same properties
@@ -103,6 +116,27 @@ if os.path.exists(os.path.join(work, "all.routes.geojsonseq")):
     assert got == want, "\n".join(map(str, got))
     print("all.routes.geojsonseq OK")
 
+# Cycling segments: one line per colour and route type; bicycle before mtb; names joined like refs; the bicycle line
+# (best network icn) also at z8-z9, the lcn / no-network mtb lines only from z10
+if os.path.exists(os.path.join(work, "all.cycling.geojsonseq")):
+    with open(os.path.join(work, "all.cycling.geojsonseq"), encoding="utf-8") as f:
+        got = sorted((json.dumps(s["properties"], sort_keys=True), s["geometry"]["coordinates"], json.dumps(s.get("tippecanoe")))
+                     for s in map(json.loads, f))
+    wa, wb = [[19.1, 47.5], [19.3, 47.5], [19.5, 47.5]], [[19.5, 47.5], [19.9, 47.5]]
+    bike = {"route": "bicycle", "network": "icn", "ref": "2; EV6", "name": "Cycle A; Cycle B; EuroVelo 6", "osm_ids": "r7,r15,r18"}
+    ev6 = {"route": "bicycle", "network": "icn", "ref": "EV6", "name": "EuroVelo 6", "osm_ids": "r15"}
+    z10, z9 = {"minzoom": 10}, {"maxzoom": 9}
+    want = sorted((json.dumps(p, sort_keys=True), g, json.dumps(t)) for p, g, t in [
+        (bike, wa, z9),
+        ({**bike, "slot": 0, "slots": 2}, wa, z10),
+        ({"route": "mtb", "network": "lcn", "osm_ids": "r19", "slot": 1, "slots": 2}, wa, z10),
+        (ev6, wb, z9),
+        ({"osmc_color": "red", "route": "mtb", "ref": "M1", "name": "MTB red", "osm_ids": "r16", "slot": 0, "slots": 2}, wb, z10),
+        ({**ev6, "slot": 1, "slots": 2}, wb, z10),
+    ])
+    assert got == want, "\n".join(map(str, got))
+    print("all.cycling.geojsonseq OK")
+
 # PMTiles headers (v3: min_zoom at byte 100, max_zoom at 101) and manifest
 man_path = os.path.join(work, "manifest.json")
 if os.path.exists(man_path):
@@ -112,6 +146,8 @@ if os.path.exists(man_path):
     r = man["files"]["routes"]
     assert r["source_layer"] == "routes" and r["name"] == f"routes-{man['build']}.pmtiles" and r["url"].endswith("/" + r["name"])
     assert man["files"]["protected_areas"]["source_layer"] == "protected_areas" and "stats" in man["files"]
+    cy = man["files"]["cycling"]
+    assert cy["source_layer"] == "cycling" and cy["name"] == f"cycling-{man['build']}.pmtiles" and cy["url"].endswith("/" + cy["name"])
     # Service switches: default = Nominatim URL; services.yml "off" stores null and touches nothing else;
     # the next build keeps null (a removed key would turn it back on); a URL turns it on again
     nom = "https://nominatim.openstreetmap.org/reverse"
@@ -139,13 +175,14 @@ if os.path.exists(man_path):
         assert services(p) == services(None) == services(os.path.join(d, "missing.json")) == {"reverse_geocode": nom}
         set_service(p, "reverse_geocode", "off")  # also works on "services": null
         assert services(p) == {"reverse_geocode": None}
-    with open(os.path.join(work, r["name"]), "rb") as f:
-        h = f.read(127)
-    assert h[:7] == b"PMTiles" and h[7] == 3 and (h[100], h[101]) == (8, 13), (h[:8], h[100], h[101])
-    assert r["bytes"] == os.path.getsize(os.path.join(work, r["name"]))
-    # tile_stats.py reader: zooms 8-13 present (weekly.yml stops at z13); the fixture lines (lon 19.1-19.9, lat 47.5) lie in z8 tiles x 141-142, y 89
     from tile_stats import stats  # noqa: E402
-    per = stats(os.path.join(work, r["name"]))
-    assert sorted(per) == list(range(8, 14)), sorted(per)
-    assert per[8][2][1] in ("8/141/89", "8/142/89"), per[8]
-    print("manifest and routes PMTiles OK")
+    for e in (r, cy):  # routes and cycling: same flags
+        with open(os.path.join(work, e["name"]), "rb") as f:
+            h = f.read(127)
+        assert h[:7] == b"PMTiles" and h[7] == 3 and (h[100], h[101]) == (8, 13), (e["name"], h[:8], h[100], h[101])
+        assert e["bytes"] == os.path.getsize(os.path.join(work, e["name"]))
+        # tile_stats.py reader: zooms 8-13 present (weekly.yml stops at z13); the fixture lines (lon 19.1-19.9, lat 47.5) lie in z8 tiles x 141-142, y 89
+        per = stats(os.path.join(work, e["name"]))
+        assert sorted(per) == list(range(8, 14)), (e["name"], sorted(per))
+        assert per[8][2][1] in ("8/141/89", "8/142/89"), (e["name"], per[8])
+    print("manifest, routes and cycling PMTiles OK")

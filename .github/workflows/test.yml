@@ -48,7 +48,7 @@ jobs:
           python scripts/build_region.py --pbf work/fx.osm --iso HU --subdivision-admin-level 6 --out work
           python tests/check_fixture.py work
 
-      - name: Merge (areas twice, routes with a neighbouring region XX, as at a border), PMTiles, manifest, check
+      - name: Merge (areas twice, routes with a neighbouring region XX, as at a border), PMTiles (cycling too), manifest, check
         run: |
           python scripts/merge_features.py work/all.geojsonseq work/HU-features.geojsonseq work/HU-features.geojsonseq
           python tests/make_border.py work
@@ -59,6 +59,11 @@ jobs:
             -Z8 -z13 -d13 --drop-smallest-as-needed --force \
             -j '{"routes":["all",["attribute-filter","ref",[">=","$zoom",11]],["attribute-filter","osm_ids",[">=","$zoom",12]]]}' \
             work/all.routes.geojsonseq  # same flags as weekly.yml
+          python scripts/route_segments.py work/all.cycling.geojsonseq work cycling
+          ~/tippecanoe/tippecanoe -q -o work/cycling-test.pmtiles -l cycling \
+            -Z8 -z13 -d13 --drop-smallest-as-needed --force \
+            -j '{"cycling":["all",["attribute-filter","ref",[">=","$zoom",11]],["attribute-filter","name",[">=","$zoom",11]],["attribute-filter","osm_ids",[">=","$zoom",12]]]}' \
+            work/all.cycling.geojsonseq  # same flags as weekly.yml
           python scripts/publish.py --work work --build test --repo "${{ github.repository }}" --tag data-test
           python tests/check_fixture.py work
 
