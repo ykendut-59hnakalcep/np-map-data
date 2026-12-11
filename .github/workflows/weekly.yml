@@ -101,6 +101,16 @@ jobs:
             -j '{"routes":["all",["attribute-filter","ref",[">=","$zoom",11]],["attribute-filter","osm_ids",[">=","$zoom",12]]]}' \
             work/all.routes.geojsonseq
 
+      - name: Make cycling PMTiles
+        run: |
+          # route=bicycle|mtb in their own file and layer "cycling" (vault decision "2026-12-11 Cycling routes in the
+          # data build"): same segments and flags as the routes file; name is kept (cycling only) and filtered like ref
+          python scripts/route_segments.py work/all.cycling.geojsonseq work cycling
+          ~/tippecanoe/tippecanoe -q -o "work/cycling-$BUILD.pmtiles" -l cycling \
+            -Z8 -z13 -d13 --drop-smallest-as-needed --force \
+            -j '{"cycling":["all",["attribute-filter","ref",[">=","$zoom",11]],["attribute-filter","name",[">=","$zoom",11]],["attribute-filter","osm_ids",[">=","$zoom",12]]]}' \
+            work/all.cycling.geojsonseq
+
       - name: Write stats and manifest
         # --previous: keeps services switches set by services.yml (same concurrency group, so never changed mid-build)
         run: python scripts/publish.py --work work --build "$BUILD" --repo "${{ github.repository }}" --tag "$TAG" --previous manifest.json
@@ -122,7 +132,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$TAG" \
-            "work/protected-areas-$BUILD.pmtiles" "work/routes-$BUILD.pmtiles" "work/stats-$BUILD.json" work/manifest.json \
+            "work/protected-areas-$BUILD.pmtiles" "work/routes-$BUILD.pmtiles" "work/cycling-$BUILD.pmtiles" \
+            "work/stats-$BUILD.json" work/manifest.json \
             --title "Data $BUILD" \
             --notes "Built from OpenStreetMap data, © OpenStreetMap contributors, licensed under ODbL 1.0 (see DATA-LICENSE.md)."
 

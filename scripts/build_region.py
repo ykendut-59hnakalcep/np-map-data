@@ -1,7 +1,8 @@
-"""Build protected-area features, hiking routes and statistics for one country from an OSM extract.
+"""Build protected-area features, hiking and cycling routes and statistics for one country from an OSM extract.
 
 Rules: vault decisions "2026-12-08 Protected areas and statistics definitions" (Q1-Q9),
-"2026-12-09 Hiking routes in the weekly data build" (Q10, G21) and "Map layers" section 6 (property contract).
+"2026-12-09 Hiking routes in the weekly data build" (Q10, G21), "2026-12-11 Cycling routes in the data build"
+and "Map layers" section 6 (property contract).
 
 Outputs (in --out):
   <iso>-features.geojsonseq   one feature per protected area (OSM object), input for tippecanoe
@@ -9,6 +10,9 @@ Outputs (in --out):
                               {way, routes: {osm_id: 1 along the way / -1 against / 0 unknown}};
                               scripts/route_segments.py turns all regions' ways into the tippecanoe input
   <iso>-route-rels.json       {osm_id: properties} of those relations
+  <iso>-cycling-ways.geojsonseq, <iso>-cycling-rels.json
+                              the same for route=bicycle|mtb relations (not state=proposed); input of
+                              route_segments.py ... cycling
   <iso>-stats.json            country + subdivision statistics (continent added by merge step)
 """
 import argparse, json, math, re, sys
@@ -31,6 +35,8 @@ NAME_LANGS = ["en", "hu", "de", "sk", "cs", "pl"]
 TO_EA = Transformer.from_crs("EPSG:4326", "EPSG:6933", always_xy=True)
 ROUTE_TYPES = {"hiking", "foot"}             # Q10
 NETWORKS = {"iwn", "nwn", "rwn", "lwn"}      # Q10; other values are dropped
+CYCLE_TYPES = {"bicycle", "mtb"}             # Bicycle view; written as property "route" (the rest is hiking)
+CYCLE_NETWORKS = {"icn", "ncn", "rcn", "lcn"}
 # G21. The order is also the left-to-right slot order where routes share a way (route_segments.py).
 OSMC_COLORS = ("red", "blue", "green", "yellow", "black", "white", "orange", "purple", "brown", "gray")
 JEL_COLORS = {"k": "blue", "p": "red", "s": "yellow", "z": "green"}  # HU jel=*: first letter = kék, piros, sárga, zöld
@@ -80,9 +86,12 @@ def names(t, props):
 
 def route_props(rid, t):
     props = names(t, {"osm_id": f"r{rid}"})
+    cycling = t.get("route") in CYCLE_TYPES
+    if cycling:
+        props["route"] = t.get("route")
     if t.get("ref"):
         props["ref"] = t.get("ref")
-    if t.get("network") in NETWORKS:
+    if t.get("network") in (CYCLE_NETWORKS if cycling else NETWORKS):
         props["network"] = t.get("network")
     c = route_color(t)
     if c:
@@ -94,7 +103,8 @@ def route_props(rid, t):
 
 
 def wanted(o):
-    """Objects the pipeline reads: protected areas, admin boundaries (country + ISO 3166-2 units), hiking/foot routes."""
+    """Objects the pipeline reads: protected areas, admin boundaries (country + ISO 3166-2 units), hiking/foot routes,
+    bicycle/mtb routes that are signposted (state=proposed ones are not on the ground yet)."""
     t = o.tags
     if t.get("boundary") in ("protected_area", "national_park") or t.get("leisure") == "nature_reserve":
         return category(t) is not None
@@ -102,20 +112,23 @@ def wanted(o):
         return False
     if t.get("boundary") == "administrative":
         return t.get("admin_level") == "2" or "ISO3166-2" in t
-    return t.get("type") == "route" and t.get("route") in ROUTE_TYPES
+    return t.get("type") == "route" and (t.get("route") in ROUTE_TYPES
+                                         or t.get("route") in CYCLE_TYPES and t.get("state") != "proposed")
 
 
 def prefilter(pbf, out_pbf):
     """Copies the wanted objects plus the ways/nodes they reference into out_pbf (keeps the node index small for
-    large countries) and returns the route relations {id: (props, [way ids in member order])}."""
-    routes = {}
+    large countries) and returns the route relations by output file prefix:
+    {"route": hiking/foot, "cycling": bicycle/mtb}, each {id: (props, [way ids in member order])}."""
+    routes = {"route": {}, "cycling": {}}
     with osmium.BackReferenceWriter(str(out_pbf), ref_src=str(pbf), overwrite=True) as w:
         for o in osmium.FileProcessor(str(pbf), osmium.osm.WAY | osmium.osm.RELATION) \
                 .with_filter(osmium.filter.KeyFilter("boundary", "leisure", "route")):
             if wanted(o):
                 w.add(o)
                 if o.tags.get("type") == "route":
-                    routes[o.id] = (route_props(o.id, o.tags), [m.ref for m in o.members if m.type == "w"])
+                    kind = "cycling" if o.tags.get("route") in CYCLE_TYPES else "route"
+                    routes[kind][o.id] = (route_props(o.id, o.tags), [m.ref for m in o.members if m.type == "w"])
     return routes
 
 
@@ -229,6 +242,31 @@ def unit_stats(unit_ea, items_ea, records):
     }
 
 
+def write_routes(out, iso, prefix, routes, lines):
+    """<iso>-<prefix>-ways.geojsonseq and <iso>-<prefix>-rels.json: each member way once with the relations it belongs
+    to and their direction on it (way_directions); route_segments.py builds the drawn lines after all regions are read
+    (ways on a border are in two extracts). Super-routes (relations of relations) have no ways of their own and are
+    skipped; their child routes are kept. routes: {id: (props, way ids)}, lines: {way id: LineString}."""
+    way_routes, by_net = {}, {}
+    for rid, (props, way_ids) in routes.items():
+        present = [w for w in dict.fromkeys(way_ids) if w in lines]
+        for w, d in zip(present, way_directions(present, lines)):
+            way_routes.setdefault(w, {})[props["osm_id"]] = d
+        if present:
+            net = props.get("network", "none")
+            by_net[net] = by_net.get(net, 0) + 1
+    rels = {p["osm_id"]: p for p, way_ids in routes.values() if any(w in way_routes for w in way_ids)}
+    with open(out / f"{iso}-{prefix}-ways.geojsonseq", "w", encoding="utf-8") as f:
+        for w in sorted(way_routes):
+            props = {"way": w, "routes": dict(sorted(way_routes[w].items()))}
+            f.write(json.dumps({"type": "Feature", "properties": props, "geometry": shapely.geometry.mapping(lines[w])}) + "\n")
+    with open(out / f"{iso}-{prefix}-rels.json", "w", encoding="utf-8") as f:
+        json.dump(dict(sorted(rels.items())), f, ensure_ascii=False)
+    print(f"{iso} {prefix}: {len(rels)} routes with ways ({len(routes) - len(rels)} without), {len(way_routes)} member ways, "
+          f"by network {by_net}", file=sys.stderr)
+    assert rels or not routes, f"{prefix} relations found but no route geometry built"
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--pbf", required=True)
@@ -240,40 +278,21 @@ def main():
 
     filtered = out / f"{args.iso}-filtered.osm.pbf"
     routes = prefilter(args.pbf, filtered)
-    h = Collector(args.iso, frozenset(w for _, ways in routes.values() for w in ways))
+    h = Collector(args.iso, frozenset(w for rs in routes.values() for _, ways in rs.values() for w in ways))
     h.apply_file(str(filtered), locations=True, idx="flex_mem")
     filtered.unlink()
     if h.country is None:
         sys.exit(f"no admin_level=2 boundary with ISO3166-1={args.iso}")
     print(f"{args.iso}: {len(h.areas)} protected areas, {len(h.admin)} admin units with ISO3166-2, "
-          f"{len(routes)} route relations", file=sys.stderr)
+          f"{len(routes['route'])} hiking/foot and {len(routes['cycling'])} bicycle/mtb route relations", file=sys.stderr)
 
     # Features for tippecanoe (WGS84, one per OSM object, Map layers section 6)
     with open(out / f"{args.iso}-features.geojsonseq", "w", encoding="utf-8") as f:
         for _, _, props, g in h.areas:
             f.write(json.dumps({"type": "Feature", "properties": props, "geometry": shapely.geometry.mapping(g)}, ensure_ascii=False) + "\n")
 
-    # Routes: each member way once with the relations it belongs to and their direction on it (way_directions);
-    # route_segments.py builds the drawn lines after all regions are read (ways on a border are in two extracts).
-    # Super-routes (relations of relations) have no ways of their own and are skipped; their child routes are kept.
-    way_routes, by_net = {}, {}
-    for rid, (props, way_ids) in routes.items():
-        present = [w for w in dict.fromkeys(way_ids) if w in h.ways]
-        for w, d in zip(present, way_directions(present, h.ways)):
-            way_routes.setdefault(w, {})[props["osm_id"]] = d
-        if present:
-            net = props.get("network", "none")
-            by_net[net] = by_net.get(net, 0) + 1
-    rels = {p["osm_id"]: p for p, way_ids in routes.values() if any(w in way_routes for w in way_ids)}
-    with open(out / f"{args.iso}-route-ways.geojsonseq", "w", encoding="utf-8") as f:
-        for w in sorted(way_routes):
-            props = {"way": w, "routes": dict(sorted(way_routes[w].items()))}
-            f.write(json.dumps({"type": "Feature", "properties": props, "geometry": shapely.geometry.mapping(h.ways[w])}) + "\n")
-    with open(out / f"{args.iso}-route-rels.json", "w", encoding="utf-8") as f:
-        json.dump(dict(sorted(rels.items())), f, ensure_ascii=False)
-    print(f"{args.iso}: {len(rels)} routes with ways ({len(routes) - len(rels)} without), {len(way_routes)} member ways, "
-          f"by network {by_net}", file=sys.stderr)
-    assert rels or not routes, "route relations found but no route geometry built"
+    for prefix, rs in routes.items():
+        write_routes(out, args.iso, prefix, rs, h.ways)
 
     country_ea = shapely.make_valid(ea(h.country))
     items_ea, records = [], []
