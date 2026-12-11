@@ -43,7 +43,8 @@ assert len(areas) == 3 and "Cultural C (excluded)" not in {a["properties"].get("
 # once, colour fallbacks
 with open(os.path.join(work, "HU-route-rels.json"), encoding="utf-8") as f:
     rels = json.load(f)
-assert sorted(rels) == ["r10", "r11", "r12", "r13", "r14", "r5", "r6", "r9"], sorted(rels)
+assert sorted(rels) == ["r10", "r11", "r12", "r13", "r14", "r22", "r23", "r5", "r6", "r9"], sorted(rels)
+assert rels["r22"] == {"osm_id": "r22", "ref": "L", "network": "lwn"} and rels["r23"] == {"osm_id": "r23"}, (rels["r22"], rels["r23"])
 assert rels["r5"] == {"osm_id": "r5", "name": "Trail E", "name:hu": "E túra", "ref": "K", "network": "rwn",
                       "osmc_color": "blue", "distance": 12.5}, rels["r5"]
 assert rels["r6"] == {"osm_id": "r6", "network": "lwn", "osmc_color": "gray", "distance": 0.8}, rels["r6"]
@@ -56,7 +57,7 @@ assert rels["r14"] == {"osm_id": "r14", "network": "rwn", "osmc_color": "green"}
 # Routes per way with their direction: 1 along the way, -1 against it, 0 unknown (way_directions)
 with open(os.path.join(work, "HU-route-ways.geojsonseq"), encoding="utf-8") as f:
     ways = {tuple(w["geometry"]["coordinates"][0]): w["properties"]["routes"] for w in map(json.loads, f)}
-assert ways == {(19.1, 47.5): {"r13": 0, "r5": 1, "r9": 0}, (19.5, 47.5): {"r5": 1, "r6": 0},          # wa, wb
+assert ways == {(19.1, 47.5): {"r13": 0, "r22": 0, "r23": 0, "r5": 1, "r9": 0}, (19.5, 47.5): {"r5": 1, "r6": 0},  # wa, wb
                 (19.1, 47.6): {"r10": -1, "r11": 1, "r12": 1}, (19.7, 47.6): {"r10": 1, "r11": -1, "r12": -1},  # wc, wd
                 (20.2, 47.3): {"r14": 0}}, ways                                                         # ring
 # Cycling (bicycle/mtb): own files, route type kept, cycling networks only (r16's rwn dropped), proposed r17 left out
@@ -67,10 +68,20 @@ assert crels == {
     "r15": {"osm_id": "r15", "name": "EuroVelo 6", "route": "bicycle", "ref": "EV6", "network": "icn"},
     "r16": {"osm_id": "r16", "name": "MTB red", "route": "mtb", "ref": "M1", "osmc_color": "red"},
     "r18": {"osm_id": "r18", "name": "Cycle B", "route": "bicycle", "ref": "2", "network": "ncn"},
-    "r19": {"osm_id": "r19", "route": "mtb", "network": "lcn"}}, crels
+    "r19": {"osm_id": "r19", "route": "mtb", "network": "lcn"},
+    "r20": {"osm_id": "r20", "route": "bicycle", "ref": "G", "network": "ncn", "osmc_color": "green"},
+    "r21": {"osm_id": "r21", "route": "mtb", "ref": "M2", "network": "rcn", "osmc_color": "blue"}}, crels
 with open(os.path.join(work, "HU-cycling-ways.geojsonseq"), encoding="utf-8") as f:
     cways = {tuple(w["geometry"]["coordinates"][0]): w["properties"]["routes"] for w in map(json.loads, f)}
-assert cways == {(19.1, 47.5): {"r7": 0, "r15": 1, "r18": 0, "r19": 0}, (19.5, 47.5): {"r15": 1, "r16": 0}}, cways
+assert cways == {(19.1, 47.5): {"r7": 0, "r15": 1, "r18": 0, "r19": 0, "r20": 0},
+                 (19.5, 47.5): {"r15": 1, "r16": 0, "r21": 0}}, cways
+
+# Slot key = the colour the app draws (route_segments.drawn; RouteLayer.kt routeColor, CyclingLayer.kt cyclingColor)
+from route_segments import DRAWN_ORDER, drawn  # noqa: E402
+assert [drawn(p) for p in ({"osmc_color": "red", "network": "iwn"}, {"network": "iwn"}, {"network": "lwn"}, {})] == ["red", "iwn", "lwn", "lwn"]
+assert [drawn(p, True) for p in ({"route": "bicycle", "network": "icn", "osmc_color": "red"}, {"route": "bicycle", "network": "lcn"},
+                                 {"route": "bicycle"}, {"route": "mtb", "network": "icn", "osmc_color": "red"})] == ["icn", "lcn", "lcn", "mtb"]
+assert all(drawn(p) in DRAWN_ORDER for p in rels.values()) and all(drawn(p, True) in DRAWN_ORDER for p in crels.values())
 print("region outputs OK")
 
 # Merge (the CI test feeds HU-features twice): one feature per osm_id, same properties
@@ -82,8 +93,8 @@ if os.path.exists(os.path.join(work, "all.geojsonseq")):
     print("all.geojsonseq OK")
 
 # Route segments (the CI test adds a neighbouring region XX from tests/make_border.py: border way wb with an extra
-# route r99 and r5's direction unknown there). Each way once, one feature per colour with slot/slots, colours in
-# OSMC_COLORS order, segments along their reference route, rwn+ colours re-slotted at z8-z9
+# route r99 and r5's direction unknown there). Each way once, one feature per drawn colour with slot/slots, in
+# DRAWN_ORDER, segments along their reference route, rwn+ colours re-slotted at z8-z9
 if os.path.exists(os.path.join(work, "all.routes.geojsonseq")):
     import shapely  # noqa: E402
 
@@ -100,9 +111,13 @@ if os.path.exists(os.path.join(work, "all.routes.geojsonseq")):
     wdc = [[19.7, 47.6], [19.4, 47.6], [19.1, 47.6]]  # reference r10 runs wd then wc: east to west
     z10, z9 = {"minzoom": 10}, {"maxzoom": 9}
     want = sorted((json.dumps(p, sort_keys=True), g, json.dumps(t)) for p, g, t in [
-        # wa: r5 (rwn, K) and r13 (lwn, K+) are both blue: one line, best network, refs joined, ids in numeric order
-        ({"osmc_color": "blue", "network": "rwn", "ref": "K; K+", "osm_ids": "r5,r13", "slot": 0, "slots": 2}, wa, None),
-        ({"network": "nwn", "osm_ids": "r9", "slot": 1, "slots": 2}, wa, None),
+        # wa: r5 (rwn, K) and r13 (lwn, K+) are both blue: one line, best network, refs joined, ids in numeric order;
+        # no colour: r9 (nwn) apart from r22 (lwn) + r23 (none), which share the lwn-coloured line from z10
+        ({"osmc_color": "blue", "network": "rwn", "ref": "K; K+", "osm_ids": "r5,r13", "slot": 0, "slots": 2}, wa, z9),
+        ({"network": "nwn", "osm_ids": "r9", "slot": 1, "slots": 2}, wa, z9),
+        ({"osmc_color": "blue", "network": "rwn", "ref": "K; K+", "osm_ids": "r5,r13", "slot": 0, "slots": 3}, wa, z10),
+        ({"network": "nwn", "osm_ids": "r9", "slot": 1, "slots": 3}, wa, z10),
+        ({"network": "lwn", "ref": "L", "osm_ids": "r22,r23", "slot": 2, "slots": 3}, wa, z10),
         # wb: union of HU {r5, r6} and XX {r5, r6, r99}; r5's direction from HU wins over XX's unknown
         ({"osmc_color": "blue", "network": "rwn", "ref": "K", "osm_ids": "r5"}, wb, z9),
         ({"osmc_color": "red", "network": "lwn", "ref": "X", "osm_ids": "r99", "slot": 0, "slots": 3}, wb, z10),
@@ -116,23 +131,28 @@ if os.path.exists(os.path.join(work, "all.routes.geojsonseq")):
     assert got == want, "\n".join(map(str, got))
     print("all.routes.geojsonseq OK")
 
-# Cycling segments: one line per colour and route type; bicycle before mtb; names joined like refs; the bicycle line
-# (best network icn) also at z8-z9, the lcn / no-network mtb lines only from z10
+# Cycling segments: one line per drawn colour (network; mtb one colour; tagged colours ignored and not written), in
+# DRAWN_ORDER (icn, ncn, rcn, lcn, mtb); names joined like refs; icn and ncn lines also at z8-z9, the lcn / mtb-lcn
+# lines only from z10
 if os.path.exists(os.path.join(work, "all.cycling.geojsonseq")):
     with open(os.path.join(work, "all.cycling.geojsonseq"), encoding="utf-8") as f:
         got = sorted((json.dumps(s["properties"], sort_keys=True), s["geometry"]["coordinates"], json.dumps(s.get("tippecanoe")))
                      for s in map(json.loads, f))
     wa, wb = [[19.1, 47.5], [19.3, 47.5], [19.5, 47.5]], [[19.5, 47.5], [19.9, 47.5]]
-    bike = {"route": "bicycle", "network": "icn", "ref": "2; EV6", "name": "Cycle A; Cycle B; EuroVelo 6", "osm_ids": "r7,r15,r18"}
     ev6 = {"route": "bicycle", "network": "icn", "ref": "EV6", "name": "EuroVelo 6", "osm_ids": "r15"}
+    ncn = {"route": "bicycle", "network": "ncn", "ref": "2; G", "name": "Cycle B", "osm_ids": "r18,r20"}  # r20 green, r18 none
     z10, z9 = {"minzoom": 10}, {"maxzoom": 9}
     want = sorted((json.dumps(p, sort_keys=True), g, json.dumps(t)) for p, g, t in [
-        (bike, wa, z9),
-        ({**bike, "slot": 0, "slots": 2}, wa, z10),
-        ({"route": "mtb", "network": "lcn", "osm_ids": "r19", "slot": 1, "slots": 2}, wa, z10),
-        (ev6, wb, z9),
-        ({"osmc_color": "red", "route": "mtb", "ref": "M1", "name": "MTB red", "osm_ids": "r16", "slot": 0, "slots": 2}, wb, z10),
-        ({**ev6, "slot": 1, "slots": 2}, wb, z10),
+        # wa: icn, ncn, lcn and mtb are four colours
+        ({**ev6, "slot": 0, "slots": 2}, wa, z9),
+        ({**ncn, "slot": 1, "slots": 2}, wa, z9),
+        ({**ev6, "slot": 0, "slots": 4}, wa, z10),
+        ({**ncn, "slot": 1, "slots": 4}, wa, z10),
+        ({"route": "bicycle", "network": "lcn", "name": "Cycle A", "osm_ids": "r7", "slot": 2, "slots": 4}, wa, z10),
+        ({"route": "mtb", "network": "lcn", "osm_ids": "r19", "slot": 3, "slots": 4}, wa, z10),
+        # wb: mtb r16 (red) and r21 (blue, rcn) share one mtb line next to EV6
+        ({**ev6, "slot": 0, "slots": 2}, wb, None),
+        ({"route": "mtb", "network": "rcn", "ref": "M1; M2", "name": "MTB red", "osm_ids": "r16,r21", "slot": 1, "slots": 2}, wb, None),
     ])
     assert got == want, "\n".join(map(str, got))
     print("all.cycling.geojsonseq OK")
