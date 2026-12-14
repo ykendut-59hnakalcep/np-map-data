@@ -161,7 +161,7 @@ def prefilter(pbf, out_pbf):
                 lanes[o.id] = sides
             if sides or wanted(o):
                 w.add(o)
-                if o.tags.get("type") == "route":
+                if o.type_str() == "r" and o.tags.get("type") == "route":  # some lane roads carry type=route too
                     kind = "cycling" if o.tags.get("route") in CYCLE_TYPES else "route"
                     routes[kind][o.id] = (route_props(o.id, o.tags), [m.ref for m in o.members if m.type == "w"])
     return routes, lanes

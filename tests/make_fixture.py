@@ -68,7 +68,7 @@ route([("w", wa)], {"route": "hiking", "network": "lwn", "ref": "L"})           
 route([("w", wa)], {"route": "hiking", "osmc:symbol": "violet:white:violet_bar"})                                      # r23
 # Bike lanes along roads (build_region.bike_lanes); each way starts at its own longitude
 for i, t in enumerate([
-    {"highway": "residential", "cycleway": "lane"},                                                    # both sides
+    {"highway": "residential", "cycleway": "lane", "type": "route", "route": "bicycle"},               # both sides; stray route tags (seen in AT)
     {"highway": "primary", "cycleway": "lane", "oneway": "yes"},                                       # right only
     {"highway": "residential", "cycleway": "opposite_lane", "oneway": "yes"},                          # left only
     {"highway": "secondary", "cycleway:right": "track", "cycleway:left": "no", "cycleway": "lane"},    # side tag wins
