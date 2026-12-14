@@ -87,14 +87,17 @@ def bike_lanes(t):
     """{"left"/"right" (seen along the way's node order): kind} of a road's bike lanes; {} if it has none.
 
     The tag of a side wins over cycleway:both, that over plain cycleway. Plain cycleway means both sides of a two-way
-    road; on a one-way road the side of the traffic, and opposite_* the other side.
+    road, also of a one-way road that is two-way for bikes (oneway:bicycle=no); on another one-way road the side of the
+    traffic, and opposite_* the other side.
     shortcut: right-hand traffic only (all regions today); swap the one-way side when a left-hand country is added."""
     if t.get("highway") not in ROADS:
         return {}
     plain = t.get("cycleway") or ""
     oneway = t.get("oneway")
-    if oneway in ("yes", "true", "1", "-1") or (t.get("junction") in ("roundabout", "circular") and oneway != "no"):
-        right = (oneway == "-1") == plain.startswith("opposite")
+    opposite = plain.startswith("opposite")
+    one_side = oneway in ("yes", "true", "1", "-1") or (t.get("junction") in ("roundabout", "circular") and oneway != "no")
+    if one_side and (opposite or t.get("oneway:bicycle") != "no"):
+        right = (oneway == "-1") == opposite
         sides = {"right" if right else "left": plain}
     else:
         sides = {"left": plain, "right": plain}

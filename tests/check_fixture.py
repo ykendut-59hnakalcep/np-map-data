@@ -88,6 +88,8 @@ assert bike_lanes({**road, "cycleway": "lane", "oneway": "-1"}) == {"left": "lan
 assert bike_lanes({**road, "cycleway": "opposite_track", "oneway": "-1"}) == {"right": "track"}
 assert bike_lanes({**road, "cycleway": "lane", "junction": "roundabout"}) == {"right": "lane"}
 assert bike_lanes({**road, "cycleway:both": "shared_lane", "cycleway:left": "share_busway", "oneway": "yes"}) == {"left": "share_busway", "right": "shared_lane"}
+assert bike_lanes({**road, "cycleway": "lane", "oneway": "yes", "oneway:bicycle": "no"}) == {"left": "lane", "right": "lane"}
+assert bike_lanes({**road, "cycleway": "opposite_lane", "oneway": "yes", "oneway:bicycle": "no"}) == {"left": "lane"}
 assert bike_lanes({**road, "cycleway": "no"}) == bike_lanes(road) == bike_lanes({"cycleway": "lane"}) == {}
 with open(os.path.join(work, "HU-bike-lanes.geojsonseq"), encoding="utf-8") as f:
     lanes = sorted((round(x["geometry"]["coordinates"][0][0], 2), x["properties"]["side"], x["properties"]["kind"]) for x in map(json.loads, f))
