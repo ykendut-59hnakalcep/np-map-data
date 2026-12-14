@@ -111,6 +111,14 @@ jobs:
             -j '{"cycling":["all",["attribute-filter","ref",[">=","$zoom",11]],["attribute-filter","name",[">=","$zoom",11]],["attribute-filter","osm_ids",[">=","$zoom",12]]]}' \
             work/all.cycling.geojsonseq
 
+      - name: Make bike lanes PMTiles
+        run: |
+          # Bike lanes along roads, one line per way and side (osm_id is only the merge key). Lines of one side and kind
+          # are coalesced per tile: the app needs no single ways
+          python scripts/merge_features.py work/all.bike-lanes.geojsonseq work/*-bike-lanes.geojsonseq
+          ~/tippecanoe/tippecanoe -q -o "work/bike-lanes-$BUILD.pmtiles" -l bike_lanes \
+            -Z11 -z13 -d13 -x osm_id --coalesce --reorder --drop-smallest-as-needed --force work/all.bike-lanes.geojsonseq
+
       - name: Write stats and manifest
         # --previous: keeps services switches set by services.yml (same concurrency group, so never changed mid-build)
         run: python scripts/publish.py --work work --build "$BUILD" --repo "${{ github.repository }}" --tag "$TAG" --previous manifest.json
@@ -133,7 +141,7 @@ jobs:
         run: |
           gh release create "$TAG" \
             "work/protected-areas-$BUILD.pmtiles" "work/routes-$BUILD.pmtiles" "work/cycling-$BUILD.pmtiles" \
-            "work/stats-$BUILD.json" work/manifest.json \
+            "work/bike-lanes-$BUILD.pmtiles" "work/stats-$BUILD.json" work/manifest.json \
             --title "Data $BUILD" \
             --notes "Built from OpenStreetMap data, © OpenStreetMap contributors, licensed under ODbL 1.0 (see DATA-LICENSE.md)."
 

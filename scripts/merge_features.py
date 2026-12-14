@@ -1,4 +1,4 @@
-"""Merge per-region protected-area GeoJSONSeq files into one, exactly one feature per osm_id.
+"""Merge per-region protected-area (or bike lane) GeoJSONSeq files into one, exactly one feature per osm_id.
 
 Geofabrik extracts overlap at country borders: ways and multipolygons that cross a border are complete (identical)
 in both extracts, so any copy is right (the longest line = most vertices is kept). Routes are merged by
