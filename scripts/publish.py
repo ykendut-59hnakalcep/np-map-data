@@ -1,8 +1,8 @@
 """Merge region outputs into one build: stats with continents, manifest.
 
 Usage: publish.py --work DIR --build BUILD --repo OWNER/NAME --tag TAG [--previous manifest.json]
-Expects in DIR: <ISO>-stats.json files, protected-areas-<BUILD>.pmtiles, routes-<BUILD>.pmtiles and
-cycling-<BUILD>.pmtiles (made by tippecanoe).
+Expects in DIR: <ISO>-stats.json files, protected-areas-<BUILD>.pmtiles, routes-<BUILD>.pmtiles,
+cycling-<BUILD>.pmtiles and bike-lanes-<BUILD>.pmtiles (made by tippecanoe).
 Writes in DIR: stats-<BUILD>.json, manifest.json.
 Asset URLs are versioned and never reused (vault decision "2026-12-08 PMTiles hosting with versioned URLs").
 """
@@ -106,13 +106,15 @@ def main():
     base = f"https://github.com/{a.repo}/releases/download/{a.tag}/"
     files = {}
     for key, name in (("protected_areas", f"protected-areas-{a.build}.pmtiles"), ("stats", stats_name),
-                      ("routes", f"routes-{a.build}.pmtiles"), ("cycling", f"cycling-{a.build}.pmtiles")):
+                      ("routes", f"routes-{a.build}.pmtiles"), ("cycling", f"cycling-{a.build}.pmtiles"),
+                      ("bike_lanes", f"bike-lanes-{a.build}.pmtiles")):
         path = os.path.join(a.work, name)
         files[key] = {"name": name, "url": base + name, "bytes": os.path.getsize(path), "sha256": sha256(path)}
     files["protected_areas"]["source_layer"] = "protected_areas"
-    # routes and cycling: additive in schema_version 1, older apps ignore unknown keys; source layer = manifest key
+    # routes, cycling and bike_lanes: additive in schema_version 1, older apps ignore unknown keys; source layer = manifest key
     files["routes"]["source_layer"] = "routes"
     files["cycling"]["source_layer"] = "cycling"
+    files["bike_lanes"]["source_layer"] = "bike_lanes"
     manifest = {
         "schema_version": SCHEMA_VERSION,
         "build": a.build,

@@ -1,4 +1,4 @@
-"""Build protected-area features, hiking and cycling routes and statistics for one country from an OSM extract.
+"""Build protected-area features, hiking and cycling routes, bike lanes and statistics for one country from an OSM extract.
 
 Rules: vault decisions "2026-12-08 Protected areas and statistics definitions" (Q1-Q9),
 "2026-12-09 Hiking routes in the weekly data build" (Q10, G21), "2026-12-11 Cycling routes in the data build"
@@ -13,6 +13,8 @@ Outputs (in --out):
   <iso>-cycling-ways.geojsonseq, <iso>-cycling-rels.json
                               the same for route=bicycle|mtb relations (not state=proposed); input of
                               route_segments.py ... cycling
+  <iso>-bike-lanes.geojsonseq one line feature per road way and side with a bike lane or track: {side, kind, osm_id}
+                              (bike_lanes); merged over borders by merge_features.py
   <iso>-stats.json            country + subdivision statistics (continent added by merge step)
 """
 import argparse, json, math, re, sys
@@ -37,6 +39,13 @@ ROUTE_TYPES = {"hiking", "foot"}             # Q10
 NETWORKS = {"iwn", "nwn", "rwn", "lwn"}      # Q10; other values are dropped
 CYCLE_TYPES = {"bicycle", "mtb"}             # Bicycle view; written as property "route" (the rest is hiking)
 CYCLE_NETWORKS = {"icn", "ncn", "rcn", "lcn"}
+# Bike lanes along roads (vault decision "2026-12-14 Bike lanes file in the data build"). "separate" is left out: those
+# tracks are mapped as their own highway=cycleway way, which the app draws from the base map.
+CYCLEWAY_KEYS = ("cycleway", "cycleway:both", "cycleway:left", "cycleway:right")
+LANE_KINDS = {"lane": "lane", "track": "track", "shared_lane": "shared_lane", "share_busway": "share_busway",
+              "opposite_lane": "lane", "opposite_track": "track", "opposite_share_busway": "share_busway"}
+ROADS = {c + s for c in ("motorway", "trunk", "primary", "secondary", "tertiary") for s in ("", "_link")} \
+    | {"unclassified", "residential", "living_street", "service", "busway", "road"}
 # G21. The order is also the left-to-right slot order where routes share a way (route_segments.py).
 OSMC_COLORS = ("red", "blue", "green", "yellow", "black", "white", "orange", "purple", "brown", "gray")
 JEL_COLORS = {"k": "blue", "p": "red", "s": "yellow", "z": "green"}  # HU jel=*: first letter = kék, piros, sárga, zöld
@@ -72,6 +81,28 @@ def distance_km(value):
         return None
     v = float(m.group(1).replace(",", "."))
     return round(v / 1000 if m.group(2) == "m" else v * 1.609344 if m.group(2) == "mi" else v, 2)
+
+
+def bike_lanes(t):
+    """{"left"/"right" (seen along the way's node order): kind} of a road's bike lanes; {} if it has none.
+
+    The tag of a side wins over cycleway:both, that over plain cycleway. Plain cycleway means both sides of a two-way
+    road, also of a one-way road that is two-way for bikes (oneway:bicycle=no); on another one-way road the side of the
+    traffic, and opposite_* the other side.
+    shortcut: right-hand traffic only (all regions today); swap the one-way side when a left-hand country is added."""
+    if t.get("highway") not in ROADS:
+        return {}
+    plain = t.get("cycleway") or ""
+    oneway = t.get("oneway")
+    opposite = plain.startswith("opposite")
+    one_side = oneway in ("yes", "true", "1", "-1") or (t.get("junction") in ("roundabout", "circular") and oneway != "no")
+    if one_side and (opposite or t.get("oneway:bicycle") != "no"):
+        right = (oneway == "-1") == opposite
+        sides = {"right" if right else "left": plain}
+    else:
+        sides = {"left": plain, "right": plain}
+    found = {s: t.get("cycleway:" + s) or t.get("cycleway:both") or sides.get(s) for s in ("left", "right")}
+    return {s: LANE_KINDS[v] for s, v in found.items() if v in LANE_KINDS}
 
 
 def names(t, props):
@@ -119,17 +150,21 @@ def wanted(o):
 def prefilter(pbf, out_pbf):
     """Copies the wanted objects plus the ways/nodes they reference into out_pbf (keeps the node index small for
     large countries) and returns the route relations by output file prefix:
-    {"route": hiking/foot, "cycling": bicycle/mtb}, each {id: (props, [way ids in member order])}."""
-    routes = {"route": {}, "cycling": {}}
+    {"route": hiking/foot, "cycling": bicycle/mtb}, each {id: (props, [way ids in member order])}, and the bike lanes
+    {way id: bike_lanes()}."""
+    routes, lanes = {"route": {}, "cycling": {}}, {}
     with osmium.BackReferenceWriter(str(out_pbf), ref_src=str(pbf), overwrite=True) as w:
         for o in osmium.FileProcessor(str(pbf), osmium.osm.WAY | osmium.osm.RELATION) \
-                .with_filter(osmium.filter.KeyFilter("boundary", "leisure", "route")):
-            if wanted(o):
+                .with_filter(osmium.filter.KeyFilter("boundary", "leisure", "route", *CYCLEWAY_KEYS)):
+            sides = bike_lanes(o.tags) if o.type_str() == "w" else {}
+            if sides:
+                lanes[o.id] = sides
+            if sides or wanted(o):
                 w.add(o)
-                if o.tags.get("type") == "route":
+                if o.type_str() == "r" and o.tags.get("type") == "route":  # some lane roads carry type=route too
                     kind = "cycling" if o.tags.get("route") in CYCLE_TYPES else "route"
                     routes[kind][o.id] = (route_props(o.id, o.tags), [m.ref for m in o.members if m.type == "w"])
-    return routes
+    return routes, lanes
 
 
 def way_directions(way_ids, lines):
@@ -164,18 +199,18 @@ def km2(geom_ea):
 
 
 class Collector(osmium.SimpleHandler):
-    def __init__(self, iso, route_ways=frozenset()):
+    def __init__(self, iso, line_ways=frozenset()):
         super().__init__()
         self.iso = iso
         self.wkb = osmium.geom.WKBFactory()
         self.areas = []        # (osm_id, category, props, geom)
         self.country = None
         self.admin = []        # (admin_level, iso3166_2, name, geom)
-        self.route_ways = route_ways
-        self.ways = {}         # way id -> LineString, only member ways of routes
+        self.line_ways = line_ways
+        self.ways = {}         # way id -> LineString, only member ways of routes and roads with bike lanes
 
     def way(self, w):
-        if w.id in self.route_ways:
+        if w.id in self.line_ways:
             coords = [(n.lon, n.lat) for n in w.nodes if n.location.valid()]
             if len(coords) >= 2:
                 self.ways[w.id] = shapely.LineString(coords)
@@ -267,6 +302,21 @@ def write_routes(out, iso, prefix, routes, lines):
     assert rels or not routes, f"{prefix} relations found but no route geometry built"
 
 
+def write_lanes(out, iso, lanes, lines):
+    """<iso>-bike-lanes.geojsonseq: one feature per way and side, so the app offsets each to its side. lanes: {way id:
+    {side: kind}}, lines: {way id: LineString}. osm_id (way and side) is only the merge key, not written to the tiles."""
+    kinds = {}
+    with open(out / f"{iso}-bike-lanes.geojsonseq", "w", encoding="utf-8") as f:
+        for w in sorted(lanes.keys() & lines.keys()):
+            geom = shapely.geometry.mapping(lines[w])
+            for side, kind in lanes[w].items():
+                kinds[kind] = kinds.get(kind, 0) + 1
+                f.write(json.dumps({"type": "Feature", "properties": {"side": side, "kind": kind, "osm_id": f"w{w}-{side}"},
+                                    "geometry": geom}) + "\n")
+    print(f"{iso} bike lanes: {len(lanes)} ways, sides by kind {kinds}", file=sys.stderr)
+    assert kinds or not lanes, "bike lanes found but no geometry built"
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--pbf", required=True)
@@ -277,8 +327,8 @@ def main():
     out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
 
     filtered = out / f"{args.iso}-filtered.osm.pbf"
-    routes = prefilter(args.pbf, filtered)
-    h = Collector(args.iso, frozenset(w for rs in routes.values() for _, ways in rs.values() for w in ways))
+    routes, lanes = prefilter(args.pbf, filtered)
+    h = Collector(args.iso, frozenset(w for rs in routes.values() for _, ways in rs.values() for w in ways) | lanes.keys())
     h.apply_file(str(filtered), locations=True, idx="flex_mem")
     filtered.unlink()
     if h.country is None:
@@ -293,6 +343,7 @@ def main():
 
     for prefix, rs in routes.items():
         write_routes(out, args.iso, prefix, rs, h.ways)
+    write_lanes(out, args.iso, lanes, h.ways)
 
     country_ea = shapely.make_valid(ea(h.country))
     items_ea, records = [], []

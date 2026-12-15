@@ -6,7 +6,7 @@ Always checks <WORK>/HU-*.{json,geojsonseq}; if present also the merged files, P
 import json, os, sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
-from build_region import distance_km, osmc_color, route_color  # noqa: E402
+from build_region import bike_lanes, distance_km, osmc_color, route_color  # noqa: E402
 
 work = sys.argv[1]
 
@@ -82,6 +82,18 @@ assert [drawn(p) for p in ({"osmc_color": "red", "network": "iwn"}, {"network": 
 assert [drawn(p, True) for p in ({"route": "bicycle", "network": "icn", "osmc_color": "red"}, {"route": "bicycle", "network": "lcn"},
                                  {"route": "bicycle"}, {"route": "mtb", "network": "icn", "osmc_color": "red"})] == ["icn", "lcn", "lcn", "mtb"]
 assert all(drawn(p) in DRAWN_ORDER for p in rels.values()) and all(drawn(p, True) in DRAWN_ORDER for p in crels.values())
+# Bike lanes: sides along the way direction, one-way and opposite rules, side tag over both over plain
+road = {"highway": "residential"}
+assert bike_lanes({**road, "cycleway": "lane", "oneway": "-1"}) == {"left": "lane"}
+assert bike_lanes({**road, "cycleway": "opposite_track", "oneway": "-1"}) == {"right": "track"}
+assert bike_lanes({**road, "cycleway": "lane", "junction": "roundabout"}) == {"right": "lane"}
+assert bike_lanes({**road, "cycleway:both": "shared_lane", "cycleway:left": "share_busway", "oneway": "yes"}) == {"left": "share_busway", "right": "shared_lane"}
+assert bike_lanes({**road, "cycleway": "lane", "oneway": "yes", "oneway:bicycle": "no"}) == {"left": "lane", "right": "lane"}
+assert bike_lanes({**road, "cycleway": "opposite_lane", "oneway": "yes", "oneway:bicycle": "no"}) == {"left": "lane"}
+assert bike_lanes({**road, "cycleway": "no"}) == bike_lanes(road) == bike_lanes({"cycleway": "lane"}) == {}
+with open(os.path.join(work, "HU-bike-lanes.geojsonseq"), encoding="utf-8") as f:
+    lanes = sorted((round(x["geometry"]["coordinates"][0][0], 2), x["properties"]["side"], x["properties"]["kind"]) for x in map(json.loads, f))
+assert lanes == [(19.15, "left", "lane"), (19.15, "right", "lane"), (19.25, "right", "lane"), (19.35, "left", "lane"), (19.45, "right", "track")], lanes
 print("region outputs OK")
 
 # Merge (the CI test feeds HU-features twice): one feature per osm_id, same properties
@@ -168,6 +180,9 @@ if os.path.exists(man_path):
     assert man["files"]["protected_areas"]["source_layer"] == "protected_areas" and "stats" in man["files"]
     cy = man["files"]["cycling"]
     assert cy["source_layer"] == "cycling" and cy["name"] == f"cycling-{man['build']}.pmtiles" and cy["url"].endswith("/" + cy["name"])
+    bl = man["files"]["bike_lanes"]
+    assert bl["source_layer"] == "bike_lanes" and bl["name"] == f"bike-lanes-{man['build']}.pmtiles" and bl["url"].endswith("/" + bl["name"])
+    assert len(read_seq("all.bike-lanes.geojsonseq")) == len(lanes)  # fed twice, merged to one per way and side
     # Service switches: default = Nominatim URL; services.yml "off" stores null and touches nothing else;
     # the next build keeps null (a removed key would turn it back on); a URL turns it on again
     nom = "https://nominatim.openstreetmap.org/reverse"
@@ -205,4 +220,8 @@ if os.path.exists(man_path):
         per = stats(os.path.join(work, e["name"]))
         assert sorted(per) == list(range(8, 14)), (e["name"], sorted(per))
         assert per[8][2][1] in ("8/141/89", "8/142/89"), (e["name"], per[8])
-    print("manifest, routes and cycling PMTiles OK")
+    with open(os.path.join(work, bl["name"]), "rb") as f:
+        h = f.read(127)
+    assert h[:7] == b"PMTiles" and (h[100], h[101]) == (11, 13), (h[:8], h[100], h[101])
+    assert sorted(stats(os.path.join(work, bl["name"]))) == [11, 12, 13]
+    print("manifest, routes, cycling and bike lanes PMTiles OK")
