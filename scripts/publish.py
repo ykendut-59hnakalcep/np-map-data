@@ -1,9 +1,9 @@
-"""Merge region outputs into one build: stats with continents, manifest.
+"""Merge region outputs into one build: stats with continents, regions file, manifest.
 
 Usage: publish.py --work DIR --build BUILD --repo OWNER/NAME --tag TAG [--previous manifest.json]
-Expects in DIR: <ISO>-stats.json files, protected-areas-<BUILD>.pmtiles, routes-<BUILD>.pmtiles,
+Expects in DIR: <ISO>-stats.json and <ISO>-regions.json files, protected-areas-<BUILD>.pmtiles, routes-<BUILD>.pmtiles,
 cycling-<BUILD>.pmtiles and bike-lanes-<BUILD>.pmtiles (made by tippecanoe).
-Writes in DIR: stats-<BUILD>.json, manifest.json.
+Writes in DIR: stats-<BUILD>.json, regions-<BUILD>.json, manifest.json.
 Asset URLs are versioned and never reused (vault decision "2026-12-08 PMTiles hosting with versioned URLs").
 """
 import argparse, glob, hashlib, json, os, urllib.parse, urllib.request
@@ -13,6 +13,8 @@ NE_URL = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/
 SCHEMA_VERSION = 1
 # App service switches: endpoint URL = on, null = off (Nominatim usage policy). Set by .github/workflows/services.yml
 SERVICES = {"reverse_geocode": "https://nominatim.openstreetmap.org/reverse"}
+# Manifest key -> file name prefix of the PMTiles files (regions file: bytes per file)
+PMTILES = {"protected_areas": "protected-areas", "routes": "routes", "cycling": "cycling", "bike_lanes": "bike-lanes"}
 
 
 def continents():
@@ -63,6 +65,33 @@ def sha256(path):
     return h.hexdigest()
 
 
+def write_regions(work, build, isos, name):
+    """regions-<build>.json (vault "Offline packs", Regions file): the <ISO>-regions.json of every country in the stats,
+    plus the tile bytes of each PMTiles file inside each region's z10 cover. Countries in stats order, each followed
+    by its subdivisions."""
+    from regions import COVER_ZOOM, cover_bytes, index  # here: services.yml imports this module without shapely
+    regions = []
+    for iso in isos:
+        with open(os.path.join(work, f"{iso}-regions.json"), encoding="utf-8") as f:
+            regions += json.load(f)
+    for key, prefix in PMTILES.items():
+        path = os.path.join(work, f"{prefix}-{build}.pmtiles")
+        idx = index(path)
+        total = sum(n for _, n in set().union(*idx.values()))  # whole file, identical tiles once
+        for r in regions:
+            r.setdefault("bytes", {})[key] = cover_bytes(idx, r["cover"])
+            assert r["bytes"][key] <= total, (r["code"], key)
+        print(f"{key}: {total:,} tile bytes, largest region {max(r['bytes'][key] for r in regions):,}")
+    # Checks: one entry per code, every region has a cover and its parent exists
+    codes = [r["code"] for r in regions]
+    assert len(codes) == len(set(codes)), "duplicate region codes"
+    assert all(r["cover"] and (r["parent"] is None or r["parent"] in isos) for r in regions)
+    with open(os.path.join(work, name), "w", encoding="utf-8") as f:
+        json.dump({"schema_version": SCHEMA_VERSION, "build": build, "cover_zoom": COVER_ZOOM, "regions": regions},
+                  f, ensure_ascii=False, separators=(",", ":"))
+    print(f"{name}: {len(regions)} regions, {os.path.getsize(os.path.join(work, name)):,} bytes")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--work", required=True)
@@ -103,15 +132,19 @@ def main():
         json.dump({"schema_version": SCHEMA_VERSION, "build": a.build, "countries": countries,
                    "continents": sorted(conts.values(), key=lambda x: x["continent"])}, f, ensure_ascii=False)
 
+    regions_name = f"regions-{a.build}.json"
+    write_regions(a.work, a.build, isos, regions_name)
+
     base = f"https://github.com/{a.repo}/releases/download/{a.tag}/"
     files = {}
     for key, name in (("protected_areas", f"protected-areas-{a.build}.pmtiles"), ("stats", stats_name),
                       ("routes", f"routes-{a.build}.pmtiles"), ("cycling", f"cycling-{a.build}.pmtiles"),
-                      ("bike_lanes", f"bike-lanes-{a.build}.pmtiles")):
+                      ("bike_lanes", f"bike-lanes-{a.build}.pmtiles"), ("regions", regions_name)):
         path = os.path.join(a.work, name)
         files[key] = {"name": name, "url": base + name, "bytes": os.path.getsize(path), "sha256": sha256(path)}
     files["protected_areas"]["source_layer"] = "protected_areas"
-    # routes, cycling and bike_lanes: additive in schema_version 1, older apps ignore unknown keys; source layer = manifest key
+    # routes, cycling, bike_lanes and regions: additive in schema_version 1, older apps ignore unknown keys; source layer =
+    # manifest key (regions is JSON, no source layer)
     files["routes"]["source_layer"] = "routes"
     files["cycling"]["source_layer"] = "cycling"
     files["bike_lanes"]["source_layer"] = "bike_lanes"

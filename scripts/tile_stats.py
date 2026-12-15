@@ -39,7 +39,7 @@ def entries(f, h, offset, length):
             yield from entries(f, h, h["leaf_off"] + offs[i], lens[i])
         else:
             for k in range(runs[i]):
-                yield ids[i] + k, lens[i]
+                yield ids[i] + k, offs[i], lens[i]  # offset in the tile data section
 
 
 def zxy(tile_id):
@@ -58,21 +58,26 @@ def zxy(tile_id):
     return z, x, y
 
 
-def stats(path):
+def tiles(path):
+    """(tile id, offset, length) of every tile id of a PMTiles v3 file; identical tiles share the offset."""
     with open(path, "rb") as f:
         b = f.read(127)
         assert b[:7] == b"PMTiles" and b[7] == 3, "not PMTiles v3"
+        assert b[97] in (1, 2), f"internal compression {b[97]} not supported"  # 1 none, 2 gzip
         root_off, root_len, _, _, leaf_off = struct.unpack_from("<5Q", b, 8)
-        h = {"leaf_off": leaf_off, "icomp": b[97]}
-        per = {}  # zoom -> [tiles, bytes, (largest, "z/x/y"), [sizes]]
-        for tid, n in entries(f, h, root_off, root_len):
-            z, x, y = zxy(tid)
-            c = per.setdefault(z, [0, 0, (0, None), []])
-            c[0] += 1; c[1] += n; c[3].append(n)
-            if n > c[2][0]:
-                c[2] = (n, f"{z}/{x}/{y}")
-    tiles, total = sum(c[0] for c in per.values()), sum(c[1] for c in per.values())
-    print(f"{path}: {os.path.getsize(path):,} bytes, {tiles:,} tiles, {total:,} tile bytes")
+        yield from entries(f, {"leaf_off": leaf_off, "icomp": b[97]}, root_off, root_len)
+
+
+def stats(path):
+    per = {}  # zoom -> [tiles, bytes, (largest, "z/x/y"), [sizes]]
+    for tid, _, n in tiles(path):
+        z, x, y = zxy(tid)
+        c = per.setdefault(z, [0, 0, (0, None), []])
+        c[0] += 1; c[1] += n; c[3].append(n)
+        if n > c[2][0]:
+            c[2] = (n, f"{z}/{x}/{y}")
+    count, total = sum(c[0] for c in per.values()), sum(c[1] for c in per.values())
+    print(f"{path}: {os.path.getsize(path):,} bytes, {count:,} tiles, {total:,} tile bytes")
     for z in sorted(per):
         cnt, tot, (mx, at), sizes = per[z]
         p95 = sorted(sizes)[math.ceil(0.95 * cnt) - 1]
