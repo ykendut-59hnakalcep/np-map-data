@@ -246,7 +246,7 @@ if os.path.exists(man_path):
 
     # Regions file (files.regions): same regions as HU-regions.json plus bytes per PMTiles file, each checked against a
     # brute-force sum over all tiles (z >= 10 below a cover tile, z < 10 above one; identical tiles once). The fixture
-    # data lies inside the country cover, so the country holds every tile byte; the subdivisions overlap in column 568
+    # data lies inside the country cover, so the country holds every tile byte; the subdivisions overlap in columns 567-569
     from publish import sha256  # noqa: E402
     from tile_stats import tiles, zxy  # noqa: E402
     rg = man["files"]["regions"]
