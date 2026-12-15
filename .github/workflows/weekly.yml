@@ -119,8 +119,9 @@ jobs:
           ~/tippecanoe/tippecanoe -q -o "work/bike-lanes-$BUILD.pmtiles" -l bike_lanes \
             -Z11 -z13 -d13 -x osm_id --coalesce --reorder --drop-smallest-as-needed --force work/all.bike-lanes.geojsonseq
 
-      - name: Write stats and manifest
-        # --previous: keeps services switches set by services.yml (same concurrency group, so never changed mid-build)
+      - name: Write stats, regions file and manifest
+        # --previous: keeps services switches set by services.yml (same concurrency group, so never changed mid-build).
+        # The regions file reads the tile directories of the four PMTiles above (bytes per region)
         run: python scripts/publish.py --work work --build "$BUILD" --repo "${{ github.repository }}" --tag "$TAG" --previous manifest.json
 
       - name: Sizes
@@ -141,7 +142,7 @@ jobs:
         run: |
           gh release create "$TAG" \
             "work/protected-areas-$BUILD.pmtiles" "work/routes-$BUILD.pmtiles" "work/cycling-$BUILD.pmtiles" \
-            "work/bike-lanes-$BUILD.pmtiles" "work/stats-$BUILD.json" work/manifest.json \
+            "work/bike-lanes-$BUILD.pmtiles" "work/stats-$BUILD.json" "work/regions-$BUILD.json" work/manifest.json \
             --title "Data $BUILD" \
             --notes "Built from OpenStreetMap data, © OpenStreetMap contributors, licensed under ODbL 1.0 (see DATA-LICENSE.md)."
 

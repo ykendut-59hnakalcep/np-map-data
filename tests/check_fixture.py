@@ -94,6 +94,23 @@ assert bike_lanes({**road, "cycleway": "no"}) == bike_lanes(road) == bike_lanes(
 with open(os.path.join(work, "HU-bike-lanes.geojsonseq"), encoding="utf-8") as f:
     lanes = sorted((round(x["geometry"]["coordinates"][0][0], 2), x["properties"]["side"], x["properties"]["kind"]) for x in map(json.loads, f))
 assert lanes == [(19.15, "left", "lane"), (19.15, "right", "lane"), (19.25, "right", "lane"), (19.35, "left", "lane"), (19.45, "right", "track")], lanes
+# Regions file input (scripts/regions.py): z10 cover as row runs [y, x_first, x_last], a row split where a tile is not
+# touched; country and the stats' subdivisions with their names. Fixture: lon 19 / 20 / 21 lie in z10 columns 566 / 568 /
+# 571, lat 48 / 47 in rows 355 / 360, so the subdivisions share column 568 (the border buffer)
+import shapely  # noqa: E402
+from regions import cover, cover_tiles, tile_x, tile_y  # noqa: E402
+assert (tile_x(19), tile_x(20), tile_x(21), tile_y(48), tile_y(47)) == (566, 568, 571, 355, 360)
+two = shapely.MultiPolygon([shapely.box(19.0, 47.6, 19.1, 47.65), shapely.box(19.8, 47.6, 19.9, 47.65)])
+assert cover(two) == [[357, 566, 566], [357, 568, 568]], cover(two)
+assert cover_tiles([[357, 566, 567], [358, 568, 568]]) == [(566, 357), (567, 357), (568, 358)]
+with open(os.path.join(work, "HU-regions.json"), encoding="utf-8") as f:
+    regs = json.load(f)
+rows = range(355, 361)
+assert regs == [
+    {"code": "HU", "name": "Testland", "parent": None, "bbox": [19.0, 47.0, 21.0, 48.0], "cover": [[y, 566, 571] for y in rows]},
+    {"code": "HU-AA", "name": "West", "parent": "HU", "bbox": [19.0, 47.0, 20.0, 48.0], "cover": [[y, 566, 568] for y in rows]},
+    {"code": "HU-BB", "name": "East", "parent": "HU", "bbox": [20.0, 47.0, 21.0, 48.0], "cover": [[y, 568, 571] for y in rows]},
+], regs
 print("region outputs OK")
 
 # Merge (the CI test feeds HU-features twice): one feature per osm_id, same properties
@@ -225,3 +242,34 @@ if os.path.exists(man_path):
     assert h[:7] == b"PMTiles" and (h[100], h[101]) == (11, 13), (h[:8], h[100], h[101])
     assert sorted(stats(os.path.join(work, bl["name"]))) == [11, 12, 13]
     print("manifest, routes, cycling and bike lanes PMTiles OK")
+
+    # Regions file (files.regions): same regions as HU-regions.json plus bytes per PMTiles file, each checked against a
+    # brute-force sum over all tiles (z >= 10 below a cover tile, z < 10 above one; identical tiles once). The fixture
+    # data lies inside the country cover, so the country holds every tile byte; the subdivisions overlap in column 568
+    from publish import sha256  # noqa: E402
+    from tile_stats import tiles, zxy  # noqa: E402
+    rg = man["files"]["regions"]
+    rpath = os.path.join(work, rg["name"])
+    assert rg["name"] == f"regions-{man['build']}.json" and rg["url"].endswith("/" + rg["name"]) and "source_layer" not in rg
+    assert rg["bytes"] == os.path.getsize(rpath) and rg["sha256"] == sha256(rpath)
+    with open(rpath, encoding="utf-8") as f:
+        rf = json.load(f)
+    assert (rf["schema_version"], rf["build"], rf["cover_zoom"]) == (1, man["build"], 10), rf
+    assert [{k: v for k, v in x.items() if k != "bytes"} for x in rf["regions"]] == regs, rf["regions"]
+
+    def inside(cov, z, x, y):
+        if z >= 10:
+            return (x >> (z - 10), y >> (z - 10)) in cov
+        return any((cx >> (10 - z), cy >> (10 - z)) == (x, y) for cx, cy in cov)
+
+    for key in ("protected_areas", "routes", "cycling", "bike_lanes"):
+        ts = list(tiles(os.path.join(work, man["files"][key]["name"])))
+        everything = sum(n for _, n in {(o, n) for _, o, n in ts})
+        for x in rf["regions"]:
+            cov = set(cover_tiles(x["cover"]))
+            want = sum(n for _, n in {(o, n) for t, o, n in ts if inside(cov, *zxy(t))})
+            assert x["bytes"][key] == want, (x["code"], key, x["bytes"][key], want)
+        hu, aa, bb = (x["bytes"][key] for x in rf["regions"])
+        assert hu == everything > 0 and aa <= hu and bb <= hu <= aa + bb, (key, hu, aa, bb, everything)
+    assert all(sorted(x["bytes"]) == ["bike_lanes", "cycling", "protected_areas", "routes"] for x in rf["regions"])
+    print("regions file OK:", [(x["code"], x["bytes"]) for x in rf["regions"]])

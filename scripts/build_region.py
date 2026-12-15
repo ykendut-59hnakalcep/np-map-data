@@ -16,6 +16,8 @@ Outputs (in --out):
   <iso>-bike-lanes.geojsonseq one line feature per road way and side with a bike lane or track: {side, kind, osm_id}
                               (bike_lanes); merged over borders by merge_features.py
   <iso>-stats.json            country + subdivision statistics (continent added by merge step)
+  <iso>-regions.json          [{code, name, parent, bbox, cover}] of the same country and subdivisions (regions.py);
+                              publish.py adds the bytes per PMTiles file and writes regions-<build>.json
 """
 import argparse, json, math, re, sys
 from pathlib import Path
@@ -28,6 +30,8 @@ import shapely.prepared
 from shapely import wkb
 from shapely.ops import unary_union
 from pyproj import Transformer
+
+from regions import bbox, cover, cover_tiles
 
 CATEGORIES = ["Ia", "Ib", "II", "III", "IV", "V", "VI", "non_iucn"]  # strictest first (Q2)
 CLASS_MAP = {"1": "Ia", "1a": "Ia", "1b": "Ib", "2": "II", "3": "III", "4": "IV", "5": "V", "6": "VI",
@@ -231,6 +235,7 @@ class Collector(osmium.SimpleHandler):
                 level = t.get("admin_level")
                 if level == "2" and (t.get("ISO3166-1") == self.iso or t.get("ISO3166-1:alpha2") == self.iso):
                     self.country = wkb.loads(self.wkb.create_multipolygon(a), hex=True)
+                    self.country_name = t.get("name", self.iso)
                 code = t.get("ISO3166-2", "")
                 if level and level.isdigit() and int(level) > 2 and re.fullmatch(self.iso + r"-[A-Z0-9]{1,3}", code):
                     g = g or wkb.loads(self.wkb.create_multipolygon(a), hex=True)
@@ -371,6 +376,15 @@ def main():
         assert 0 <= s["protected_ratio"] <= 1.0001, f"{s['iso3166_2']} ratio {s['protected_ratio']}"
     with open(out / f"{args.iso}-stats.json", "w", encoding="utf-8") as f:
         json.dump(stats, f, ensure_ascii=False, indent=1)
+
+    # Regions file input (vault "Offline packs"): same country and subdivisions as the stats; publish.py adds the bytes
+    units = [(args.iso, h.country_name, None, h.country)] + [(code, name, args.iso, g) for code, name, g in sorted(subs)]
+    regions = [{"code": code, "name": name, "parent": parent, "bbox": bbox(g), "cover": cover(g)}
+               for code, name, parent, g in units]
+    assert all(r["cover"] for r in regions), "empty tile cover"
+    with open(out / f"{args.iso}-regions.json", "w", encoding="utf-8") as f:
+        json.dump(regions, f, ensure_ascii=False)
+    print(f"{args.iso}: {len(regions)} regions, country cover {len(cover_tiles(regions[0]['cover']))} z10 tiles", file=sys.stderr)
     print(json.dumps({k: stats[k] for k in ("protected_area_km2", "land_area_km2", "protected_ratio", "area_count")}), file=sys.stderr)
     if sys.platform != "win32":  # peak memory for the runner limits (G5); ru_maxrss is KiB on Linux
         import resource
