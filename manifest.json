@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "build": "20261211-12",
-  "tag": "data-20261211-12",
-  "created": "2026-12-11T18:45:53Z",
+  "build": "20261215-16",
+  "tag": "data-20261215-16",
+  "created": "2026-12-15T11:52:12Z",
   "regions": [
     "AT",
     "CZ",
@@ -16,31 +16,38 @@
   ],
   "files": {
     "protected_areas": {
-      "name": "protected-areas-20261211-12.pmtiles",
-      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261211-12/protected-areas-20261211-12.pmtiles",
-      "bytes": 24621230,
-      "sha256": "45bbde60e6bf260fa1debbd1472a803478a4d3be937bb62f0795f2cf2d22e40a",
+      "name": "protected-areas-20261215-16.pmtiles",
+      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261215-16/protected-areas-20261215-16.pmtiles",
+      "bytes": 24628801,
+      "sha256": "09d9d11cee931d8a8391dd2386d3a7ae8e653897e648d0e14116e1360e93650f",
       "source_layer": "protected_areas"
     },
     "stats": {
-      "name": "stats-20261211-12.json",
-      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261211-12/stats-20261211-12.json",
-      "bytes": 245011,
-      "sha256": "3b7961d4247a11ae47ee1b15cbf83aadcc94f8c48fe679917c0456230bad8425"
+      "name": "stats-20261215-16.json",
+      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261215-16/stats-20261215-16.json",
+      "bytes": 245053,
+      "sha256": "5d26cf3d7d0b3f82f953e664c60d12e42d39d802c3ea045b49dfbc5921aa75b3"
     },
     "routes": {
-      "name": "routes-20261211-12.pmtiles",
-      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261211-12/routes-20261211-12.pmtiles",
-      "bytes": 143872025,
-      "sha256": "dd63155e79d71cf1bbd88676d7db9fa3c604d50986f00872fa55501c70d42b3c",
+      "name": "routes-20261215-16.pmtiles",
+      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261215-16/routes-20261215-16.pmtiles",
+      "bytes": 143901539,
+      "sha256": "46067b9db2f00f075308087bc00ea7ea761dad473ab4cd4029274aa3bc617593",
       "source_layer": "routes"
     },
     "cycling": {
-      "name": "cycling-20261211-12.pmtiles",
-      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261211-12/cycling-20261211-12.pmtiles",
-      "bytes": 112769517,
-      "sha256": "d37fe48fa7dc730f6fb1742bf2bcd9ea74fcab73d6cbef9f193b231a420c7288",
+      "name": "cycling-20261215-16.pmtiles",
+      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261215-16/cycling-20261215-16.pmtiles",
+      "bytes": 112794953,
+      "sha256": "630c87d2c40dd4f5cc2ee204e9b70b2a9d198d401bf1e08c536649ac1c3d1b24",
       "source_layer": "cycling"
+    },
+    "bike_lanes": {
+      "name": "bike-lanes-20261215-16.pmtiles",
+      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261215-16/bike-lanes-20261215-16.pmtiles",
+      "bytes": 8263390,
+      "sha256": "38d5f22f222f9a13cc201a0e22a9c7691a01907cd965a67265e583176be4b51b",
+      "source_layer": "bike_lanes"
     }
   },
   "services": {
