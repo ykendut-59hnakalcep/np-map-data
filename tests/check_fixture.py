@@ -96,20 +96,21 @@ with open(os.path.join(work, "HU-bike-lanes.geojsonseq"), encoding="utf-8") as f
 assert lanes == [(19.15, "left", "lane"), (19.15, "right", "lane"), (19.25, "right", "lane"), (19.35, "left", "lane"), (19.45, "right", "track")], lanes
 # Regions file input (scripts/regions.py): z10 cover as row runs [y, x_first, x_last], a row split where a tile is not
 # touched; country and the stats' subdivisions with their names. Fixture: lon 19 / 20 / 21 lie in z10 columns 566 / 568 /
-# 571, lat 48 / 47 in rows 355 / 360, so the subdivisions share column 568 (the border buffer)
+# 571, lat 48 / 47 in rows 355 / 360, the subdivisions touch column 568 and, with the one-tile ring, overlap in columns 567-569
 import shapely  # noqa: E402
 from regions import cover, cover_tiles, tile_x, tile_y  # noqa: E402
 assert (tile_x(19), tile_x(20), tile_x(21), tile_y(48), tile_y(47)) == (566, 568, 571, 355, 360)
 two = shapely.MultiPolygon([shapely.box(19.0, 47.6, 19.1, 47.65), shapely.box(19.8, 47.6, 19.9, 47.65)])
-assert cover(two) == [[357, 566, 566], [357, 568, 568]], cover(two)
+assert cover(two, ring=0) == [[357, 566, 566], [357, 568, 568]], cover(two, ring=0)
+assert cover(two) == [[y, 565, 569] for y in (356, 357, 358)], cover(two)  # the one-tile ring joins the gap
 assert cover_tiles([[357, 566, 567], [358, 568, 568]]) == [(566, 357), (567, 357), (568, 358)]
 with open(os.path.join(work, "HU-regions.json"), encoding="utf-8") as f:
     regs = json.load(f)
-rows = range(355, 361)
+rows = range(354, 362)  # rows 355-360 plus the one-tile ring
 assert regs == [
-    {"code": "HU", "name": "Testland", "parent": None, "bbox": [19.0, 47.0, 21.0, 48.0], "cover": [[y, 566, 571] for y in rows]},
-    {"code": "HU-AA", "name": "West", "parent": "HU", "bbox": [19.0, 47.0, 20.0, 48.0], "cover": [[y, 566, 568] for y in rows]},
-    {"code": "HU-BB", "name": "East", "parent": "HU", "bbox": [20.0, 47.0, 21.0, 48.0], "cover": [[y, 568, 571] for y in rows]},
+    {"code": "HU", "name": "Testland", "parent": None, "bbox": [19.0, 47.0, 21.0, 48.0], "cover": [[y, 565, 572] for y in rows]},
+    {"code": "HU-AA", "name": "West", "parent": "HU", "bbox": [19.0, 47.0, 20.0, 48.0], "cover": [[y, 565, 569] for y in rows]},
+    {"code": "HU-BB", "name": "East", "parent": "HU", "bbox": [20.0, 47.0, 21.0, 48.0], "cover": [[y, 567, 572] for y in rows]},
 ], regs
 print("region outputs OK")
 

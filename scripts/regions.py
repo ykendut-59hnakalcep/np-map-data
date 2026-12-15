@@ -1,6 +1,7 @@
 """Regions file helpers (vault "Offline packs", section "Regions file", schema_version 1).
 
-cover(geom)            z10 tiles touching a WGS84 polygon, as row runs [[y, x_first, x_last], ...] (inclusive)
+cover(geom, ring=1)    z10 tiles touching a WGS84 polygon plus a ring of tiles around them (the border buffer),
+                       as row runs [[y, x_first, x_last], ...] (inclusive)
 cover_tiles(runs)      the runs back to (x, y) tiles
 bbox(geom)             [west, south, east, north], rounded outward to 4 decimals
 index(path)            tiles of a PMTiles file grouped by their z10 ancestor (z < 10: by the tile itself)
@@ -34,23 +35,26 @@ def lat_of(y):
     return math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * y / N))))
 
 
-def cover(geom):
-    """Row runs [[y, x_first, x_last], ...] of the z10 tiles that touch geom (WGS84), y then x ascending. The tile
-    size (about 25 km) is the border buffer."""
+def cover(geom, ring=1):
+    """Row runs [[y, x_first, x_last], ...] of the z10 tiles that touch geom (WGS84), plus [ring] tiles all around
+    (the border buffer: at least one whole tile, about 22-27 km in Europe), y then x ascending."""
     geom = shapely.make_valid(geom)
     shapely.prepare(geom)
     west, south, east, north = geom.bounds
     xs = range(tile_x(west), tile_x(east) + 1)
-    runs = []
+    touched = set()
     for y in range(tile_y(north), tile_y(south) + 1):
         hits = shapely.intersects(geom, [shapely.box(lon_of(x), lat_of(y + 1), lon_of(x + 1), lat_of(y)) for x in xs])
-        for x, hit in zip(xs, hits):
-            if not hit:
-                continue
-            if runs and runs[-1][0] == y and runs[-1][2] == x - 1:
-                runs[-1][2] = x
-            else:
-                runs.append([y, x, x])
+        touched.update((x, y) for x, hit in zip(xs, hits) if hit)
+    # shortcut: no wrap at the antimeridian (none of the countries crosses it), add it before a Pacific country.
+    ringed = {(x + dx, y + dy) for x, y in touched for dx in range(-ring, ring + 1) for dy in range(-ring, ring + 1)
+             if 0 <= x + dx < N and 0 <= y + dy < N}
+    runs = []
+    for x, y in sorted(ringed, key=lambda t: (t[1], t[0])):
+        if runs and runs[-1][0] == y and runs[-1][2] == x - 1:
+            runs[-1][2] = x
+        else:
+            runs.append([y, x, x])
     return runs
 
 
