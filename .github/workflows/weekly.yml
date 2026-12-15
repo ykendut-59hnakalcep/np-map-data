@@ -2,7 +2,7 @@ name: Weekly data build
 
 on:
   schedule:
-    - cron: "0 2 * * 1"   # Mondays 02:00 UTC
+    - cron: "0 2 * * 5"   # Fridays 02:00 UTC (owner 2026-12-15: Monday downloads from Geofabrik hit the time limit)
   workflow_dispatch:
     inputs:
       dry_run:
