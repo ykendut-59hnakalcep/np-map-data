@@ -4,6 +4,8 @@ cover(geom, ring=1)    z10 tiles touching a WGS84 polygon plus a ring of tiles a
                        as row runs [[y, x_first, x_last], ...] (inclusive)
 cover_tiles(runs)      the runs back to (x, y) tiles
 bbox(geom)             [west, south, east, north], rounded outward to 4 decimals
+cover_box(geom, ring=1) "x_first,y_first,x_last,y_last": z10 tiles of the bounds plus [ring] tiles around (the
+                       protected-area property cover_box: a rectangular tile cover for park packs)
 index(path)            tiles of a PMTiles file grouped by their z10 ancestor (z < 10: by the tile itself)
 cover_bytes(idx, runs) tile bytes of that file inside the cover: every tile at z10 and deeper below a cover tile and
                        every ancestor (z0-z9) of a cover tile; identical tiles stored once (same offset) count once
@@ -65,6 +67,16 @@ def cover_tiles(runs):
 def bbox(geom):
     w, s, e, n = geom.bounds
     return [math.floor(w * 1e4) / 1e4, math.floor(s * 1e4) / 1e4, math.ceil(e * 1e4) / 1e4, math.ceil(n * 1e4) / 1e4]
+
+
+def cover_box(geom, ring=1):
+    """z10 tile rectangle of geom's bounds plus [ring] tiles all around, as "x_first,y_first,x_last,y_last" (inclusive,
+    XYZ, y down). One short string, so nearby small areas with the same box share one value in a tile (degrees with 4
+    decimals cost +13.9 % tile bytes, this +2.8 %; measured on data-20261215-20, vault decision "2026-12-18 Park packs
+    read a cover box from the tiles")."""
+    w, s, e, n = geom.bounds
+    # shortcut: no wrap at the antimeridian, as cover()
+    return f"{max(0, tile_x(w) - ring)},{max(0, tile_y(n) - ring)},{min(N - 1, tile_x(e) + ring)},{min(N - 1, tile_y(s) + ring)}"
 
 
 def index(path):
