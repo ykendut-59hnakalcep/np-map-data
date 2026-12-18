@@ -5,7 +5,8 @@ Rules: vault decisions "2026-12-08 Protected areas and statistics definitions" (
 and "Map layers" section 6 (property contract).
 
 Outputs (in --out):
-  <iso>-features.geojsonseq   one feature per protected area (OSM object), input for tippecanoe
+  <iso>-features.geojsonseq   one feature per protected area (OSM object), input for tippecanoe; cover_box (regions.py)
+                              is the z10 tile rectangle a park pack downloads
   <iso>-route-ways.geojsonseq one line feature per member way of a route=hiking|foot relation:
                               {way, routes: {osm_id: 1 along the way / -1 against / 0 unknown}};
                               scripts/route_segments.py turns all regions' ways into the tippecanoe input
@@ -31,7 +32,7 @@ from shapely import wkb
 from shapely.ops import unary_union
 from pyproj import Transformer
 
-from regions import bbox, cover, cover_tiles
+from regions import bbox, cover, cover_box, cover_tiles
 
 CATEGORIES = ["Ia", "Ib", "II", "III", "IV", "V", "VI", "non_iucn"]  # strictest first (Q2)
 CLASS_MAP = {"1": "Ia", "1a": "Ia", "1b": "Ib", "2": "II", "3": "III", "4": "IV", "5": "V", "6": "VI",
@@ -341,10 +342,10 @@ def main():
     print(f"{args.iso}: {len(h.areas)} protected areas, {len(h.admin)} admin units with ISO3166-2, "
           f"{len(routes['route'])} hiking/foot and {len(routes['cycling'])} bicycle/mtb route relations", file=sys.stderr)
 
-    # Features for tippecanoe (WGS84, one per OSM object, Map layers section 6)
+    # Features for tippecanoe (WGS84, one per OSM object, Map layers section 6); cover_box for park packs, not in the stats
     with open(out / f"{args.iso}-features.geojsonseq", "w", encoding="utf-8") as f:
         for _, _, props, g in h.areas:
-            f.write(json.dumps({"type": "Feature", "properties": props, "geometry": shapely.geometry.mapping(g)}, ensure_ascii=False) + "\n")
+            f.write(json.dumps({"type": "Feature", "properties": {**props, "cover_box": cover_box(g)}, "geometry": shapely.geometry.mapping(g)}, ensure_ascii=False) + "\n")
 
     for prefix, rs in routes.items():
         write_routes(out, args.iso, prefix, rs, h.ways)

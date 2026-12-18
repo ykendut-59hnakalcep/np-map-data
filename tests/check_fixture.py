@@ -38,6 +38,10 @@ assert near(st["by_category_km2"]["II"], 1342.8) and near(st["by_category_km2"][
 assert [s["iso3166_2"] for s in st["subdivisions"]] == ["HU-AA", "HU-BB"]
 areas = read_seq("HU-features.geojsonseq")
 assert len(areas) == 3 and "Cultural C (excluded)" not in {a["properties"].get("name") for a in areas.values()}
+# cover_box (park packs): z10 tiles of the area's bounds plus one tile around, "x_first,y_first,x_last,y_last". Park A
+# 19.2-19.6 x 47.2-47.6 lies in columns 566-567 (566.6, 567.8) and rows 357-359 (357.7, 359.3)
+boxes = {a["properties"]["name"]: a["properties"]["cover_box"] for a in areas.values()}
+assert boxes == {"Park A": "565,356,568,360", "Landscape B": "566,355,571,359", "Reserve D": "569,355,572,358"}, boxes
 
 # Routes (Q10, G21): bicycle/mtb only in the cycling files, super-route without ways skipped, repeated member used
 # once, colour fallbacks
@@ -98,8 +102,14 @@ assert lanes == [(19.15, "left", "lane"), (19.15, "right", "lane"), (19.25, "rig
 # touched; country and the stats' subdivisions with their names. Fixture: lon 19 / 20 / 21 lie in z10 columns 566 / 568 /
 # 571, lat 48 / 47 in rows 355 / 360, the subdivisions touch column 568 and, with the one-tile ring, overlap in columns 567-569
 import shapely  # noqa: E402
-from regions import cover, cover_tiles, tile_x, tile_y  # noqa: E402
+from regions import cover, cover_box, cover_tiles, tile_x, tile_y  # noqa: E402
 assert (tile_x(19), tile_x(20), tile_x(21), tile_y(48), tile_y(47)) == (566, 568, 571, 355, 360)
+# cover_box: the ring stops at the edges of the z10 grid; ring=0 = the tiles of the bounds; the box holds the cover
+assert cover_box(shapely.box(-180, 85, -179.99, 85.06)) == "0,0,1,2" and cover_box(shapely.box(179.99, -85.06, 180, -85)) == "1022,1021,1023,1023"
+assert cover_box(shapely.box(19.2, 47.2, 19.6, 47.6), ring=0) == "566,357,567,359"
+for g in (shapely.box(19.2, 47.2, 19.6, 47.6), shapely.MultiPolygon([shapely.box(19.0, 47.6, 19.1, 47.65), shapely.box(19.8, 47.6, 19.9, 47.65)])):
+    x0, y0, x1, y1 = map(int, cover_box(g).split(","))
+    assert all(x0 <= x <= x1 and y0 <= y <= y1 for x, y in cover_tiles(cover(g))), (cover_box(g), cover(g))
 two = shapely.MultiPolygon([shapely.box(19.0, 47.6, 19.1, 47.65), shapely.box(19.8, 47.6, 19.9, 47.65)])
 assert cover(two, ring=0) == [[357, 566, 566], [357, 568, 568]], cover(two, ring=0)
 assert cover(two) == [[y, 565, 569] for y in (356, 357, 358)], cover(two)  # the one-tile ring joins the gap
@@ -242,7 +252,17 @@ if os.path.exists(man_path):
         h = f.read(127)
     assert h[:7] == b"PMTiles" and (h[100], h[101]) == (11, 13), (h[:8], h[100], h[101])
     assert sorted(stats(os.path.join(work, bl["name"]))) == [11, 12, 13]
-    print("manifest, routes, cycling and bike lanes PMTiles OK")
+    # cover_box reaches the protected-areas tiles: tippecanoe lists the layer's fields in the PMTiles metadata
+    import gzip, struct  # noqa: E401
+    with open(os.path.join(work, man["files"]["protected_areas"]["name"]), "rb") as f:
+        h = f.read(127)
+        f.seek(struct.unpack_from("<Q", h, 24)[0])
+        meta = f.read(struct.unpack_from("<Q", h, 32)[0])
+    meta = json.loads(gzip.decompress(meta) if h[97] == 2 else meta)
+    meta = json.loads(meta["json"]) if "json" in meta else meta  # MBTiles-style nesting, in case
+    pa_fields = next(x["fields"] for x in meta["vector_layers"] if x["id"] == "protected_areas")
+    assert pa_fields.get("cover_box") == "String" and "category" in pa_fields, pa_fields
+    print("manifest, routes, cycling and bike lanes PMTiles OK; protected areas carry cover_box")
 
     # Regions file (files.regions): same regions as HU-regions.json plus bytes per PMTiles file, each checked against a
     # brute-force sum over all tiles (z >= 10 below a cover tile, z < 10 above one; identical tiles once). The fixture
