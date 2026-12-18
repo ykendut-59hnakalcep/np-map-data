@@ -71,7 +71,8 @@ jobs:
           PY
           while read -r ISO PATH_ LEVEL; do
             echo "::group::$ISO"
-            curl -fsSL -A "$USER_AGENT" -o "pbf/$ISO.osm.pbf" "https://download.geofabrik.de/${PATH_}-latest.osm.pbf"
+            # A cut-off download resumes where it stopped (-C -), up to 5 tries (2026-12-18: a Friday build lost 1.6 GB at the end).
+            curl -fsSL --retry 5 --retry-delay 60 --retry-all-errors -C - -A "$USER_AGENT" -o "pbf/$ISO.osm.pbf" "https://download.geofabrik.de/${PATH_}-latest.osm.pbf"
             ARGS=(--pbf "pbf/$ISO.osm.pbf" --iso "$ISO" --out work)
             [ "$LEVEL" != "0" ] && ARGS+=(--subdivision-admin-level "$LEVEL")
             START=$SECONDS
