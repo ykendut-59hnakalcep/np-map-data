@@ -45,7 +45,8 @@ timed() {  # timed <step> <command...>: wall time only (shell loops and docker r
 }
 
 dem_download() {  # GLO-30 COG tiles over the extract's bbox; tiles not in tileList.txt (sea, unreleased) stay missing
-  curl -fsSL --retry 5 --retry-delay 60 --retry-all-errors -A "$UA" -o "$WORK/cog/tileList.txt" "$DEM_URL/tileList.txt"
+  # tileList.txt has CRLF line ends
+  curl -fsSL --retry 5 --retry-delay 60 --retry-all-errors -A "$UA" "$DEM_URL/tileList.txt" | tr -d '\r' > "$WORK/cog/tileList.txt"
   python "$HERE/dem_tiles.py" "$PBF" > "$WORK/dem-tiles.txt"
   local t name
   while read -r t; do
@@ -56,6 +57,7 @@ dem_download() {  # GLO-30 COG tiles over the extract's bbox; tiles not in tileL
       echo "no GLO-30 tile $name: no elevation there" >&2
     fi
   done < "$WORK/dem-tiles.txt"
+  ls "$WORK"/cog/*.tif > /dev/null || { echo "no GLO-30 tile found for the extract" >&2; return 1; }
 }
 
 dem_hgt() {  # COG mosaic -> one 3601x3601 Int16 .hgt per tile, pixel centres on whole arcseconds (BRouter's 1" grid)
