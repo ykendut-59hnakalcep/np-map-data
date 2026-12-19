@@ -12,18 +12,19 @@ TRAILER = 8 + 4 + 25 * 4 + 1  # creation time, index CRC, 25 cell CRCs, elevatio
 
 
 def read_rd5(path):
-    """Lookup version, 25 cell sizes (index = lon offset * 5 + lat offset), elevation type (1 = 1", 3 = 3")."""
+    """Lookup "version.minor" (entry 1 holds the minor version, entries 0 and 2-24 the version: WayLinker.compileFileIndex),
+    25 cell sizes (index = lon offset * 5 + lat offset), elevation type (1 = 1", 3 = 3")."""
     with open(path, "rb") as f:
         entries = struct.unpack(">25Q", f.read(200))
         ends = [e & 0xFFFFFFFFFFFF for e in entries]
         f.seek(ends[24])
         tail = f.read(TRAILER + 1)
-    versions = {e >> 48 for e in entries}
+    versions = {e >> 48 for i, e in enumerate(entries) if i != 1}
     assert len(versions) == 1, f"{path.name}: mixed lookup versions {versions}"
     sizes = [end - start for start, end in zip([200] + ends[:-1], ends)]
     assert min(sizes) >= 0, f"{path.name}: index not ascending"
     assert len(tail) == TRAILER, f"{path.name}: trailer is {len(tail)} bytes, expected {TRAILER}"
-    return versions.pop(), sizes, tail[-1]
+    return f"{versions.pop()}.{entries[1] >> 48}", sizes, tail[-1]
 
 
 def cell_name(rd5_name, i):
@@ -49,7 +50,8 @@ assert route_stats('<!-- track-length = 100 filtered ascend = 5 plain-ascend = 3
 
 if __name__ == "__main__":
     seg_dir, lookups, expected, gpx, min_ascent = Path(sys.argv[1]), sys.argv[2], sys.argv[3].split(","), sys.argv[4], int(sys.argv[5])
-    lookup_version = int(re.search(r"---lookupversion:(\d+)", Path(lookups).read_text())[1])
+    text = Path(lookups).read_text()
+    lookup_version = f'{re.search(r"---lookupversion:(\d+)", text)[1]}.{re.search(r"---minorversion:(\d+)", text)[1]}'
     files = sorted(seg_dir.glob("*.rd5"))
     missing = set(expected) - {f.name for f in files}
     assert not missing, f"missing rd5 files: {sorted(missing)}"

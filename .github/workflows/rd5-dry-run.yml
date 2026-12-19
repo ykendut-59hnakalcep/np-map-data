@@ -35,6 +35,9 @@ jobs:
   rd5:
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash   # explicit bash = -eo pipefail: a failing check piped into tee fails the step
     steps:
       - uses: actions/checkout@v7.0.1
 
@@ -106,7 +109,7 @@ jobs:
             cat work/check.md 2>/dev/null || true
             echo
             echo "Disk: $(du -sh work 2>/dev/null | cut -f1) in work/; $(df -h . | awk 'NR == 2 {print $4}') free"
-          } >> "$GITHUB_STEP_SUMMARY"
+          } | tee -a "$GITHUB_STEP_SUMMARY"   # also in the log: gh cannot read job summaries
 
       - uses: actions/upload-artifact@v7.0.2
         with:
