@@ -84,7 +84,8 @@ measure dem-bef "${JAVA[@]}" btools.mapcreator.ElevationRasterTileConverter all 
 
 # Map creation as in process_pbf_planet.sh: cut, unify positions + elevation, link ways into rd5
 cd "$WORK/tmp"
-measure cut "${JAVA[@]}" -Ddeletetmpfiles=true btools.mapcreator.OsmFastCutter "$PROFILES/lookups.dat" \
+# avoidMapPolling: without it OsmParser waits ~2 min for the PBF to grow (the planet script downloads while cutting)
+measure cut "${JAVA[@]}" -Ddeletetmpfiles=true -DavoidMapPolling=true btools.mapcreator.OsmFastCutter "$PROFILES/lookups.dat" \
   nodetiles waytiles nodes55 waytiles55 bordernids.dat relations.dat restrictions.dat \
   "$PROFILES/all.brf" "$PROFILES/trekking.brf" "$PROFILES/softaccess.brf" "$PBF"
 measure unify "${JAVA[@]}" -Ddeletetmpfiles=true btools.mapcreator.PosUnifier \

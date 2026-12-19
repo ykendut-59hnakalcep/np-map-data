@@ -52,7 +52,7 @@ jobs:
       - uses: actions/setup-java@v6.3.0
         with:
           distribution: temurin
-          java-version: "17"   # as BRouter's own CI (.github/workflows/gradle.yml at the tag)
+          java-version: "25"   # one JDK for the project (np-map uses Temurin 25); BRouter CI uses 17, Gradle 9.6 runs on 25
 
       - name: Build BRouter map creator
         run: |
