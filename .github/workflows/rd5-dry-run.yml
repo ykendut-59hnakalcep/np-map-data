@@ -1,0 +1,120 @@
+name: Routing data dry run (rd5)
+
+# Route planning phase 0 (vault "30 - Research/2026-12-18 Route planning on the phone"): builds BRouter rd5 routing
+# files for one region with Copernicus GLO-30 elevation and measures time, memory and sizes (job summary). Output is a
+# workflow artifact only, never a release: the app does not read it. Not the brouter.de files (CGIAR SRTM elevation,
+# no redistribution). Manual, or on pull requests that change the rd5 build.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/rd5-dry-run.yml
+      - scripts/build_rd5.sh
+      - scripts/dem_tiles.py
+      - scripts/check_rd5.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rd5-dry-run-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BROUTER_TAG: "v1.7.11"                                   # MIT, pipeline only; the app's lookups.dat must match
+  BROUTER_COMMIT: "ddceb13809a78ed8e0305f6ccf7b9dfa9bef2b68" # commit of the tag, checked after the clone
+  GDAL_IMAGE: "ghcr.io/osgeo/gdal:ubuntu-small-3.13.4"     # GDAL (MIT and others), pipeline only
+  REGION: "HU"                                             # iso in config/regions.json
+  EXPECTED_RD5: "E15_N45.rd5,E20_N45.rd5"                  # the 5x5 degree files Hungary lies in
+  # Test route Budapest (Batthyany ter, ~105 m) -> Dobogoko (~700 m), trekking profile: needs elevation in the rd5
+  TEST_ROUTE: "19.0389,47.5068|18.8975,47.7190"
+  TEST_MIN_ASCENT: "300"
+  USER_AGENT: "np-map-data-pipeline/1 (+https://github.com/${{ github.repository }})"
+
+jobs:
+  rd5:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash   # explicit bash = -eo pipefail: a failing check piped into tee fails the step
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: "25"   # one JDK for the project (np-map uses Temurin 25); BRouter CI uses 17, Gradle 9.6 runs on 25
+
+      - name: Build BRouter map creator
+        run: |
+          START=$SECONDS
+          git clone -q --depth 1 --branch "$BROUTER_TAG" https://github.com/abrensch/brouter.git ~/brouter
+          test "$(git -C ~/brouter rev-parse HEAD)" = "$BROUTER_COMMIT"
+          (cd ~/brouter && ./gradlew --no-daemon -q :brouter-server:fatJar)
+          ls -l ~/brouter/brouter-server/build/libs/
+          printf '| Step | Seconds |\n|---|---|\n| build BRouter %s (Gradle fatJar) | %s |\n' "$BROUTER_TAG" "$((SECONDS - START))" > setup.md
+
+      - name: Tools (GNU time, GDAL image)
+        run: |
+          [ -x /usr/bin/time ] || { sudo apt-get update -q && sudo apt-get install -y -q time; }
+          START=$SECONDS
+          docker pull -q "$GDAL_IMAGE"
+          docker run --rm "$GDAL_IMAGE" gdalinfo --version
+          echo "| pull GDAL image | $((SECONDS - START)) |" >> setup.md
+
+      - name: Download extract
+        run: |
+          GEOFABRIK=$(python -c 'import json, sys; print(next(r["geofabrik"] for r in json.load(open("config/regions.json"))["regions"] if r["iso"] == sys.argv[1]))' "$REGION")
+          mkdir -p pbf
+          START=$SECONDS
+          # Same retry flags as weekly.yml: a cut-off download resumes (-C -), up to 5 tries
+          curl -fsSL --retry 5 --retry-delay 60 --retry-all-errors -C - -A "$USER_AGENT" -o "pbf/$REGION.osm.pbf" "https://download.geofabrik.de/${GEOFABRIK}-latest.osm.pbf"
+          echo "| download $GEOFABRIK extract | $((SECONDS - START)) |" >> setup.md
+
+      - name: Build rd5
+        run: |
+          mkdir -p work
+          GDAL="docker run --rm -u $(id -u):$(id -g) -v $PWD/work:$PWD/work $GDAL_IMAGE" \
+            bash scripts/build_rd5.sh "pbf/$REGION.osm.pbf" ~/brouter work
+          ls -l work/bef work/tmp/segments
+
+      - name: Check rd5 and test route
+        working-directory: work
+        run: |
+          JAR=$(ls ~/brouter/brouter-server/build/libs/brouter-*-all.jar)
+          /usr/bin/time -v -o time-route.txt java -Xmx1g -cp "$JAR" btools.server.BRouter tmp/segments ~/brouter/misc/profiles2 0 trekking "$TEST_ROUTE"
+          python ../scripts/check_rd5.py tmp/segments ~/brouter/misc/profiles2/lookups.dat "$EXPECTED_RD5" testtrack0.gpx "$TEST_MIN_ASCENT" | tee check.md
+          grep -E "Elapsed|Maximum resident" time-route.txt | sed 's/^\s*/- test route (whole JVM run): /' | tee -a check.md
+
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo "## rd5 dry run: $REGION, BRouter $BROUTER_TAG, $GDAL_IMAGE"
+            echo "Runner: $(nproc) CPUs, $(free -g | awk '/Mem:/ {print $2}') GB RAM; $(java -version 2>&1 | head -1)"
+            echo
+            cat setup.md 2>/dev/null || true
+            echo
+            cat work/measure.md 2>/dev/null || true
+            echo
+            cat work/check.md 2>/dev/null || true
+            echo
+            echo "Disk: $(du -sh work 2>/dev/null | cut -f1) in work/; $(df -h . | awk 'NR == 2 {print $4}') free"
+          } | tee -a "$GITHUB_STEP_SUMMARY"   # also in the log: gh cannot read job summaries
+
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: rd5-${{ env.REGION }}-run${{ github.run_number }}
+          path: work/tmp/segments/*.rd5
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0   # rd5 is already compressed
