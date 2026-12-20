@@ -67,8 +67,11 @@ jobs:
           python-version: "3.13"
           cache: pip
 
-      - name: Install Python dependencies
-        run: pip install -r requirements.txt
+      - name: Install Python dependencies, script self-checks
+        run: |
+          pip install -r requirements.txt
+          # the asserts at import time fail here, not after a 4 h build
+          (cd scripts && python -c "import check_rd5, dem_tiles")
 
       - uses: actions/setup-java@v6.3.0
         with:
