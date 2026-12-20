@@ -1,6 +1,7 @@
-"""Checks BRouter rd5 files and a test route; prints Markdown (rd5 sizes per 1-degree cell) for the job summary.
+"""Checks BRouter rd5 files and test routes; prints Markdown (rd5 sizes per 1-degree cell, routes) for the job summary.
 
-usage: python scripts/check_rd5.py <segments-dir> <lookups.dat> <expected rd5 names, comma-separated> <route.gpx> <min ascent m>
+usage: python scripts/check_rd5.py <segments-dir> <lookups.dat> <expected rd5 names, comma-separated, "" = none>
+           [<route.gpx> <min ascent m>]...
 Exits non-zero when a check fails.
 """
 import re
@@ -49,11 +50,13 @@ assert route_stats('<!-- track-length = 100 filtered ascend = 5 plain-ascend = 3
                    '<trkpt lon="1" lat="2"><ele>10.5</ele></trkpt><trkpt lon="1" lat="3"></trkpt>') == (100, 5, 2, [10.5])
 
 if __name__ == "__main__":
-    seg_dir, lookups, expected, gpx, min_ascent = Path(sys.argv[1]), sys.argv[2], sys.argv[3].split(","), sys.argv[4], int(sys.argv[5])
+    seg_dir, lookups, expected, routes = Path(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4:]
+    assert len(routes) % 2 == 0, "routes come as pairs: <route.gpx> <min ascent m>"
     text = Path(lookups).read_text()
     lookup_version = f'{re.search(r"---lookupversion:(\d+)", text)[1]}.{re.search(r"---minorversion:(\d+)", text)[1]}'
     files = sorted(seg_dir.glob("*.rd5"))
-    missing = set(expected) - {f.name for f in files}
+    assert files, f"no rd5 file in {seg_dir}"
+    missing = set(filter(None, expected.split(","))) - {f.name for f in files}
     assert not missing, f"missing rd5 files: {sorted(missing)}"
 
     print("| rd5 | bytes | lookup version | elevation | cells with data (bytes) |\n|---|---|---|---|---|")
@@ -65,7 +68,13 @@ if __name__ == "__main__":
         assert cells, f"{f.name}: every cell is empty"
         print(f"| {f.name} | {f.stat().st_size:,} | {version} | 1\" | {cells} |")
 
-    length, ascent, points, eles = route_stats(Path(gpx).read_text())
-    assert points > 10 and len(eles) == points, f"{points} track points, {len(eles)} with elevation"
-    assert ascent >= min_ascent, f"filtered ascent {ascent} m < {min_ascent} m: elevation missing or wrong?"
-    print(f"\nTest route: {length:,} m, filtered ascent {ascent} m, {points} points, elevation {min(eles):.0f}-{max(eles):.0f} m")
+    total_cells = sum(1 for f in files for s in read_rd5(f)[1] if s)
+    print(f"\n{len(files)} rd5 files, {sum(f.stat().st_size for f in files):,} bytes, {total_cells} cells with data")
+
+    if routes:
+        print("\n| Test route (trekking) | length (m) | filtered ascent (m) | points | elevation (m) |\n|---|---|---|---|---|")
+    for gpx, min_ascent in zip(routes[::2], map(int, routes[1::2])):
+        length, ascent, points, eles = route_stats(Path(gpx).read_text())
+        assert points > 10 and len(eles) == points, f"{gpx}: {points} track points, {len(eles)} with elevation"
+        assert ascent >= min_ascent, f"{gpx}: filtered ascent {ascent} m < {min_ascent} m: elevation missing or wrong?"
+        print(f"| {Path(gpx).stem} | {length:,} | {ascent} | {points} | {min(eles):.0f}-{max(eles):.0f} |")
