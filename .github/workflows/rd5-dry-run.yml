@@ -31,10 +31,15 @@ env:
   BROUTER_COMMIT: "ddceb13809a78ed8e0305f6ccf7b9dfa9bef2b68" # commit of the tag, checked after the clone
   GDAL_IMAGE: "ghcr.io/osgeo/gdal:ubuntu-small-3.13.4"     # GDAL (MIT and others), pipeline only
   # osmium-tool merges the extracts; built from source (Ubuntu's package is older). Pipeline only, never shipped.
-  OSMIUM_TOOL_TAG: "v1.19.0"   # GPL-3.0
-  LIBOSMIUM_TAG: "v2.23.1"     # BSL-1.0, header-only
-  PROTOZERO_TAG: "v1.8.2"      # BSD-2-Clause (+ Apache-2.0 varint part from folly), header-only
-  NLOHMANN_JSON_TAG: "v3.12.0" # MIT, header-only
+  # Tag and its commit (checked after each clone, as BRouter): latest tags, checked 2026-12-20
+  OSMIUM_TOOL_TAG: "v1.19.1"     # GPL-3.0
+  OSMIUM_TOOL_COMMIT: "18ac055a71ffebefb3b7407c0d324e2532770a79"
+  LIBOSMIUM_TAG: "v2.23.1"       # BSL-1.0, header-only
+  LIBOSMIUM_COMMIT: "97dccf105391d410701ae8bd52170dc0ee041373"
+  PROTOZERO_TAG: "v1.8.2"        # BSD-2-Clause (+ Apache-2.0 varint part from folly), header-only
+  PROTOZERO_COMMIT: "af2f6e274e0a873a00e34d8c9ab99fca76898047"
+  NLOHMANN_JSON_TAG: "v3.12.0"   # MIT, header-only
+  NLOHMANN_JSON_COMMIT: "55f93686c01528224f448c19128836e7df245f72"
   ALL_COUNTRIES: "HU,AT,SK,CZ,SI,HR,RO,PL,DE"              # the weekly build's regions
   COUNTRIES: ${{ inputs.countries || 'HU,AT,SK,CZ,SI,HR,RO,PL,DE' }}
   # 5x5 degree files that must exist (south-west corner); other countries sets only check that there is at least one
@@ -50,7 +55,7 @@ env:
 jobs:
   rd5:
     runs-on: ubuntu-latest
-    timeout-minutes: 330   # GitHub's limit is 360; 9 countries estimated at 2-2.5 h
+    timeout-minutes: 330   # GitHub's limit is 360; 9 countries measured 4.4 h (264 min, 3.5 h of it downloads): ~66 min margin
     defaults:
       run:
         shell: bash   # explicit bash = -eo pipefail: a failing check piped into tee fails the step
@@ -85,7 +90,7 @@ jobs:
         uses: actions/cache@v6.1.0
         with:
           path: ~/osmium-bin
-          key: osmium-${{ env.OSMIUM_TOOL_TAG }}-${{ env.LIBOSMIUM_TAG }}-${{ env.PROTOZERO_TAG }}-${{ env.NLOHMANN_JSON_TAG }}-${{ runner.os }}
+          key: osmium-${{ env.OSMIUM_TOOL_COMMIT }}-${{ env.LIBOSMIUM_COMMIT }}-${{ env.PROTOZERO_COMMIT }}-${{ env.NLOHMANN_JSON_COMMIT }}-${{ runner.os }}
 
       - name: Tools (GNU time, osmium-tool, GDAL image)
         run: |
@@ -93,8 +98,11 @@ jobs:
           # Boost program_options, bz2, zlib, expat, lz4: Ubuntu's libraries (runtime needed on a cache hit too)
           sudo apt-get update -q && sudo apt-get install -y -q time cmake libboost-program-options-dev libbz2-dev zlib1g-dev libexpat1-dev liblz4-dev
           if [ ! -x ~/osmium-bin/osmium ]; then
-            for r in osmcode/osmium-tool:$OSMIUM_TOOL_TAG osmcode/libosmium:$LIBOSMIUM_TAG mapbox/protozero:$PROTOZERO_TAG nlohmann/json:$NLOHMANN_JSON_TAG; do
-              git clone -q --depth 1 --branch "${r#*:}" "https://github.com/${r%:*}.git" "/tmp/osm-src/${r%:*}"
+            for r in osmcode/osmium-tool:$OSMIUM_TOOL_TAG:$OSMIUM_TOOL_COMMIT osmcode/libosmium:$LIBOSMIUM_TAG:$LIBOSMIUM_COMMIT \
+                     mapbox/protozero:$PROTOZERO_TAG:$PROTOZERO_COMMIT nlohmann/json:$NLOHMANN_JSON_TAG:$NLOHMANN_JSON_COMMIT; do
+              IFS=: read -r REPO TAG COMMIT <<< "$r"
+              git clone -q --depth 1 --branch "$TAG" "https://github.com/$REPO.git" "/tmp/osm-src/$REPO"
+              test "$(git -C "/tmp/osm-src/$REPO" rev-parse HEAD)" = "$COMMIT"
             done
             cmake -S /tmp/osm-src/osmcode/osmium-tool -B /tmp/osm-build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
               -DOSMIUM_INCLUDE_DIR=/tmp/osm-src/osmcode/libosmium/include -DPROTOZERO_INCLUDE_DIR=/tmp/osm-src/mapbox/protozero/include \
@@ -162,7 +170,7 @@ jobs:
             ROUTES+=("$NAME.gpx" "$MIN")
             grep -E "Elapsed|Maximum resident" "time-$NAME.txt" | sed "s/^\s*/- route $NAME (whole JVM run): /" >> time-routes.md
           done <<< "$TEST_ROUTES"
-          python ../scripts/check_rd5.py tmp/segments ~/brouter/misc/profiles2/lookups.dat "$EXPECTED" "${ROUTES[@]}" | tee check.md
+          python ../scripts/check_rd5.py tmp/segments ~/brouter/misc/profiles2/lookups.dat bef "$EXPECTED" "${ROUTES[@]}" | tee check.md
           tee -a check.md < time-routes.md
 
       - name: Job summary

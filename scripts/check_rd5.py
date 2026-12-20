@@ -1,7 +1,8 @@
 """Checks BRouter rd5 files and test routes; prints Markdown (rd5 sizes per 1-degree cell, routes) for the job summary.
 
-usage: python scripts/check_rd5.py <segments-dir> <lookups.dat> <expected rd5 names, comma-separated, "" = none>
+usage: python scripts/check_rd5.py <segments-dir> <lookups.dat> <bef-dir> <expected rd5 names, comma-separated, "" = none>
            [<route.gpx> <min ascent m>]...
+An rd5 file must have 1" elevation (type 1) when it is expected or when a .bef raster exists for its 5-degree square.
 Exits non-zero when a check fails.
 """
 import re
@@ -36,6 +37,15 @@ def cell_name(rd5_name, i):
     return f"{'E' if lon >= 0 else 'W'}{abs(lon)}_{'N' if lat >= 0 else 'S'}{abs(lat)}"
 
 
+def bef_name(rd5_name):
+    """.bef raster BRouter's PosUnifier reads for the 5-degree square of an rd5 file (srtmForNode, genFilenameXY)."""
+    m = re.fullmatch(r"([EW])(\d+)_([NS])(\d+)\.rd5", rd5_name)
+    lon = (1 if m[1] == "E" else -1) * int(m[2])
+    lat = (1 if m[3] == "N" else -1) * int(m[4])
+    x, y = f"0{(lon + 180) // 5 + 1}"[-2:], f"0{(60 - lat) // 5}"[-2:]  # last two characters, as Java substring
+    return f"srtm_{x}_{y}.bef"
+
+
 def route_stats(gpx_text):
     """(length m, filtered ascent m, number of track points, elevations) from a BRouter GPX."""
     m = re.search(r"track-length = (\d+) filtered ascend = (-?\d+)", gpx_text)
@@ -46,11 +56,14 @@ def route_stats(gpx_text):
 
 assert cell_name("E15_N45.rd5", 7) == "E16_N47"
 assert cell_name("W5_S10.rd5", 0) == "W5_S10"
+assert bef_name("E15_N45.rd5") == "srtm_40_03.bef" and bef_name("E20_N45.rd5") == "srtm_41_03.bef"  # HU run
+assert bef_name("E5_N50.rd5") == "srtm_38_02.bef" and bef_name("E15_N35.rd5") == "srtm_40_05.bef"
+assert bef_name("W5_N60.rd5") == "srtm_36_00.bef"
 assert route_stats('<!-- track-length = 100 filtered ascend = 5 plain-ascend = 3 cost=1 -->'
                    '<trkpt lon="1" lat="2"><ele>10.5</ele></trkpt><trkpt lon="1" lat="3"></trkpt>') == (100, 5, 2, [10.5])
 
 if __name__ == "__main__":
-    seg_dir, lookups, expected, routes = Path(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4:]
+    seg_dir, lookups, bef_dir, expected, routes = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3]), sys.argv[4], sys.argv[5:]
     assert len(routes) % 2 == 0, "routes come as pairs: <route.gpx> <min ascent m>"
     text = Path(lookups).read_text()
     lookup_version = f'{re.search(r"---lookupversion:(\d+)", text)[1]}.{re.search(r"---minorversion:(\d+)", text)[1]}'
@@ -64,8 +77,10 @@ if __name__ == "__main__":
     for f in files:
         version, sizes, elevation_type = read_rd5(f)
         assert version == lookup_version, f"{f.name}: lookup version {version}, lookups.dat {lookup_version}"
-        # Files outside the DEM tiles (ferry and border stubs of the extracts, e.g. E15_N35) have no .bef: type 3
-        assert elevation_type == 1 or f.name not in expected, f"{f.name}: elevation type {elevation_type}, expected 1 (1-arcsecond .bef)"
+        # Squares without a .bef (outside the DEM tiles: ferry and buffer stubs of the extracts, e.g. E15_N35) get type 3
+        has_bef = (bef_dir / bef_name(f.name)).exists()
+        assert elevation_type == 1 or not (has_bef or f.name in expected), \
+            f"{f.name}: elevation type {elevation_type}, expected 1 ({bef_name(f.name)} {'exists' if has_bef else 'missing'})"
         cells = ", ".join(f"{cell_name(f.name, i)} {s:,}" for i, s in enumerate(sizes) if s)
         assert cells, f"{f.name}: every cell is empty"
         print(f"| {f.name} | {f.stat().st_size:,} | {version} | {elevation_type} | {cells} |")
