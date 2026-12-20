@@ -56,17 +56,19 @@ if __name__ == "__main__":
     lookup_version = f'{re.search(r"---lookupversion:(\d+)", text)[1]}.{re.search(r"---minorversion:(\d+)", text)[1]}'
     files = sorted(seg_dir.glob("*.rd5"))
     assert files, f"no rd5 file in {seg_dir}"
-    missing = set(filter(None, expected.split(","))) - {f.name for f in files}
+    expected = set(filter(None, expected.split(",")))
+    missing = expected - {f.name for f in files}
     assert not missing, f"missing rd5 files: {sorted(missing)}"
 
-    print("| rd5 | bytes | lookup version | elevation | cells with data (bytes) |\n|---|---|---|---|---|")
+    print("| rd5 | bytes | lookup version | elevation type (1 = 1″ .bef; 3 = no 1″ .bef for the square, nodes without elevation) | cells with data (bytes) |\n|---|---|---|---|---|")
     for f in files:
         version, sizes, elevation_type = read_rd5(f)
         assert version == lookup_version, f"{f.name}: lookup version {version}, lookups.dat {lookup_version}"
-        assert elevation_type == 1, f"{f.name}: elevation type {elevation_type}, expected 1 (1-arcsecond .bef)"
+        # Files outside the DEM tiles (ferry and border stubs of the extracts, e.g. E15_N35) have no .bef: type 3
+        assert elevation_type == 1 or f.name not in expected, f"{f.name}: elevation type {elevation_type}, expected 1 (1-arcsecond .bef)"
         cells = ", ".join(f"{cell_name(f.name, i)} {s:,}" for i, s in enumerate(sizes) if s)
         assert cells, f"{f.name}: every cell is empty"
-        print(f"| {f.name} | {f.stat().st_size:,} | {version} | 1\" | {cells} |")
+        print(f"| {f.name} | {f.stat().st_size:,} | {version} | {elevation_type} | {cells} |")
 
     total_cells = sum(1 for f in files for s in read_rd5(f)[1] if s)
     print(f"\n{len(files)} rd5 files, {sum(f.stat().st_size for f in files):,} bytes, {total_cells} cells with data")

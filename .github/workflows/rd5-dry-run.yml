@@ -183,10 +183,13 @@ jobs:
             echo "Disk: $(du -sh work 2>/dev/null | cut -f1) in work/; $(df -h . | awk 'NR == 2 {print $4}') free"
           } | tee -a "$GITHUB_STEP_SUMMARY"   # also in the log: gh cannot read job summaries
 
+      # Upload also when a check fails: the build takes hours, its files are needed to debug the check
       - name: Artifact name
+        if: ${{ !cancelled() && hashFiles('work/tmp/segments/*.rd5') != '' }}
         run: echo "ARTIFACT=rd5-${COUNTRIES//,/-}-run${{ github.run_number }}" >> "$GITHUB_ENV"
 
       - uses: actions/upload-artifact@v7.0.2
+        if: ${{ !cancelled() && hashFiles('work/tmp/segments/*.rd5') != '' }}
         with:
           name: ${{ env.ARTIFACT }}
           path: work/tmp/segments/*.rd5
