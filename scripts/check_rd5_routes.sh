@@ -7,11 +7,11 @@
 # Output: <work-dir>/check.md (rd5 table, test routes, JVM time and memory per route); fails when a check fails.
 set -euo pipefail
 
+HERE=$(dirname "$(realpath "$0")")   # before the cd: $0 may be relative
 SRC=$(realpath "$1")
 cd "$2"
 COUNTRIES=$3
 EXPECTED=$4
-HERE=$(dirname "$(realpath "$0")")
 JAR=$(ls "$SRC"/brouter-server/build/libs/brouter-*-all.jar)
 # Test routes, trekking profile: name|countries needed|from lon,lat|to lon,lat|min filtered ascent (m)
 # Budapest (Batthyany ter, ~105 m) -> Dobogoko (~700 m) needs elevation; Vienna -> Bratislava crosses the AT-SK border
