@@ -21,29 +21,11 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  BROUTER_TAG: "v1.7.11"                                   # MIT, pipeline only; the app's lookups.dat must match
-  BROUTER_COMMIT: "ddceb13809a78ed8e0305f6ccf7b9dfa9bef2b68" # commit of the tag, checked after the clone
-  GDAL_IMAGE: "ghcr.io/osgeo/gdal:ubuntu-small-3.13.4"     # GDAL (MIT and others), pipeline only
-  # osmium-tool merges the extracts; built from source (Ubuntu's package is older). Pipeline only, never shipped.
-  # Tag and its commit (checked after each clone, as BRouter): latest tags, checked 2026-12-20
-  OSMIUM_TOOL_TAG: "v1.19.1"     # GPL-3.0
-  OSMIUM_TOOL_COMMIT: "18ac055a71ffebefb3b7407c0d324e2532770a79"
-  LIBOSMIUM_TAG: "v2.23.1"       # BSL-1.0, header-only
-  LIBOSMIUM_COMMIT: "97dccf105391d410701ae8bd52170dc0ee041373"
-  PROTOZERO_TAG: "v1.8.2"        # BSD-2-Clause (+ Apache-2.0 varint part from folly), header-only
-  PROTOZERO_COMMIT: "af2f6e274e0a873a00e34d8c9ab99fca76898047"
-  NLOHMANN_JSON_TAG: "v3.12.0"   # MIT, header-only
-  NLOHMANN_JSON_COMMIT: "55f93686c01528224f448c19128836e7df245f72"
-  ALL_COUNTRIES: "HU,AT,SK,CZ,SI,HR,RO,PL,DE"              # the weekly build's regions
+  # Tool pins (BRouter, osmium-tool, GDAL image): .github/actions/rd5-tools/action.yml, shared with weekly.yml
   COUNTRIES: ${{ inputs.countries || 'HU,AT,SK,CZ,SI,HR,RO,PL,DE' }}
-  # 5x5 degree files that must exist (south-west corner); other countries sets only check that there is at least one
-  EXPECTED_ALL: "E5_N45.rd5,E5_N50.rd5,E10_N40.rd5,E10_N45.rd5,E10_N50.rd5,E15_N40.rd5,E15_N45.rd5,E15_N50.rd5,E20_N40.rd5,E20_N45.rd5,E20_N50.rd5,E25_N40.rd5,E25_N45.rd5"
+  # 5x5 degree files that must exist (south-west corner): all regions = rd5_expected in config/regions.json; other
+  # countries sets only check that there is at least one
   EXPECTED_HU: "E15_N45.rd5,E20_N45.rd5"
-  # Test routes, trekking profile: name|countries needed|from lon,lat|to lon,lat|min filtered ascent (m)
-  # Budapest (Batthyany ter, ~105 m) -> Dobogoko (~700 m) needs elevation; Vienna -> Bratislava crosses the AT-SK border
-  TEST_ROUTES: |
-    budapest-dobogoko|HU|19.0389,47.5068|18.8975,47.7190|300
-    vienna-bratislava|AT,SK|16.3738,48.2082|17.1077,48.1486|0
   USER_AGENT: "np-map-data-pipeline/1 (+https://github.com/${{ github.repository }})"
 
 jobs:
@@ -61,57 +43,10 @@ jobs:
           python-version: "3.13"
           cache: pip
 
-      - name: Install Python dependencies, script self-checks
-        run: |
-          pip install -r requirements.txt
-          # the asserts at import time fail here, not after a 4 h build
-          (cd scripts && python -c "import check_rd5, dem_tiles")
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
 
-      - uses: actions/setup-java@v6.3.0
-        with:
-          distribution: temurin
-          java-version: "25"   # one JDK for the project (np-map uses Temurin 25); BRouter CI uses 17, Gradle 9.6 runs on 25
-
-      - name: Build BRouter map creator
-        run: |
-          echo "Free disk at start: $(df -h . | awk 'NR == 2 {print $4}')"
-          START=$SECONDS
-          git clone -q --depth 1 --branch "$BROUTER_TAG" https://github.com/abrensch/brouter.git ~/brouter
-          test "$(git -C ~/brouter rev-parse HEAD)" = "$BROUTER_COMMIT"
-          (cd ~/brouter && ./gradlew --no-daemon -q :brouter-server:fatJar)
-          ls -l ~/brouter/brouter-server/build/libs/
-          printf '| Step | Seconds |\n|---|---|\n| build BRouter %s (Gradle fatJar) | %s |\n' "$BROUTER_TAG" "$((SECONDS - START))" > setup.md
-
-      - name: Cache osmium-tool
-        id: osmium-cache
-        uses: actions/cache@v6.1.0
-        with:
-          path: ~/osmium-bin
-          key: osmium-${{ env.OSMIUM_TOOL_COMMIT }}-${{ env.LIBOSMIUM_COMMIT }}-${{ env.PROTOZERO_COMMIT }}-${{ env.NLOHMANN_JSON_COMMIT }}-${{ runner.os }}
-
-      - name: Tools (GNU time, osmium-tool, GDAL image)
-        run: |
-          START=$SECONDS
-          # Boost program_options, bz2, zlib, expat, lz4: Ubuntu's libraries (runtime needed on a cache hit too)
-          sudo apt-get update -q && sudo apt-get install -y -q time cmake libboost-program-options-dev libbz2-dev zlib1g-dev libexpat1-dev liblz4-dev
-          if [ ! -x ~/osmium-bin/osmium ]; then
-            for r in osmcode/osmium-tool:$OSMIUM_TOOL_TAG:$OSMIUM_TOOL_COMMIT osmcode/libosmium:$LIBOSMIUM_TAG:$LIBOSMIUM_COMMIT \
-                     mapbox/protozero:$PROTOZERO_TAG:$PROTOZERO_COMMIT nlohmann/json:$NLOHMANN_JSON_TAG:$NLOHMANN_JSON_COMMIT; do
-              IFS=: read -r REPO TAG COMMIT <<< "$r"
-              git clone -q --depth 1 --branch "$TAG" "https://github.com/$REPO.git" "/tmp/osm-src/$REPO"
-              test "$(git -C "/tmp/osm-src/$REPO" rev-parse HEAD)" = "$COMMIT"
-            done
-            cmake -S /tmp/osm-src/osmcode/osmium-tool -B /tmp/osm-build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
-              -DOSMIUM_INCLUDE_DIR=/tmp/osm-src/osmcode/libosmium/include -DPROTOZERO_INCLUDE_DIR=/tmp/osm-src/mapbox/protozero/include \
-              -DNLOHMANN_INCLUDE_DIR=/tmp/osm-src/nlohmann/json/single_include
-            cmake --build /tmp/osm-build -j"$(nproc)" --target osmium
-            mkdir -p ~/osmium-bin && cp /tmp/osm-build/src/osmium ~/osmium-bin/
-          fi
-          echo ~/osmium-bin >> "$GITHUB_PATH"
-          ~/osmium-bin/osmium version | head -1
-          docker pull -q "$GDAL_IMAGE"
-          docker run --rm "$GDAL_IMAGE" gdalinfo --version
-          echo "| apt packages, osmium-tool $OSMIUM_TOOL_TAG (cache hit: ${{ steps.osmium-cache.outputs.cache-hit == 'true' }}), pull GDAL image | $((SECONDS - START)) |" >> setup.md
+      - uses: ./.github/actions/rd5-tools
 
       - name: Download extracts
         run: |
@@ -148,27 +83,16 @@ jobs:
           ls -l work/bef work/tmp/segments
 
       - name: Check rd5 and test routes
-        working-directory: work
         run: |
-          JAR=$(ls ~/brouter/brouter-server/build/libs/brouter-*-all.jar)
+          CONFIG=$(python -c 'import json; c = json.load(open("config/regions.json"))
+          print(",".join(r["iso"] for r in c["regions"]), ",".join(c["rd5_expected"]))')
+          read -r ALL EXPECTED_ALL <<< "$CONFIG"
           case "$COUNTRIES" in
-            "$ALL_COUNTRIES") EXPECTED=$EXPECTED_ALL ;;
+            "$ALL") EXPECTED=$EXPECTED_ALL ;;
             HU) EXPECTED=$EXPECTED_HU ;;
             *) EXPECTED="" ;;
           esac
-          ROUTES=()
-          : > time-routes.md
-          while IFS='|' read -r NAME NEEDS FROM TO MIN; do
-            [ -n "$NAME" ] || continue
-            # only routes whose countries are all built
-            for c in ${NEEDS//,/ }; do [[ ",$COUNTRIES," == *",$c,"* ]] || continue 2; done
-            /usr/bin/time -v -o "time-$NAME.txt" java -Xmx1g -cp "$JAR" btools.server.BRouter tmp/segments ~/brouter/misc/profiles2 0 trekking "$FROM|$TO" < /dev/null
-            mv testtrack0.gpx "$NAME.gpx"
-            ROUTES+=("$NAME.gpx" "$MIN")
-            grep -E "Elapsed|Maximum resident" "time-$NAME.txt" | sed "s/^\s*/- route $NAME (whole JVM run): /" >> time-routes.md
-          done <<< "$TEST_ROUTES"
-          python ../scripts/check_rd5.py tmp/segments ~/brouter/misc/profiles2/lookups.dat bef "$EXPECTED" "${ROUTES[@]}" | tee check.md
-          tee -a check.md < time-routes.md
+          bash scripts/check_rd5_routes.sh ~/brouter work "$COUNTRIES" "$EXPECTED"
 
       - name: Job summary
         if: always()

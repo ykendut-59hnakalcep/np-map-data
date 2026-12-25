@@ -1,6 +1,7 @@
 """Merge region outputs into one build: stats with continents, regions file, manifest.
 
-Usage: publish.py --work DIR --build BUILD --repo OWNER/NAME --tag TAG [--previous manifest.json]
+Usage: publish.py --work DIR --build BUILD --repo OWNER/NAME --tag TAG [--previous manifest.json] [--rd5 DIR]
+--rd5: BRouter rd5 files to release under their own names (E15_N45.rd5); adds files.routing (base URL, lookup version).
 Expects in DIR: <ISO>-stats.json and <ISO>-regions.json files, protected-areas-<BUILD>.pmtiles, routes-<BUILD>.pmtiles,
 cycling-<BUILD>.pmtiles and bike-lanes-<BUILD>.pmtiles (made by tippecanoe).
 Writes in DIR: stats-<BUILD>.json, regions-<BUILD>.json, manifest.json.
@@ -8,6 +9,9 @@ Asset URLs are versioned and never reused (vault decision "2026-12-08 PMTiles ho
 """
 import argparse, glob, hashlib, json, os, urllib.parse, urllib.request
 from datetime import datetime, timezone
+from pathlib import Path
+
+from check_rd5 import read_rd5  # standard library only, as this module (services.yml imports it)
 
 NE_URL = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_countries.geojson"
 SCHEMA_VERSION = 1
@@ -92,6 +96,17 @@ def write_regions(work, build, isos, name):
     print(f"{name}: {len(regions)} regions, {os.path.getsize(os.path.join(work, name)):,} bytes")
 
 
+def routing(rd5_dir, base):
+    """files.routing for the app (DataManifest.routingBaseUrl): the release folder the rd5 files are uploaded to and their
+    lookup version, read from the files (all must agree). The app appends "<name>.rd5" and treats 404 as no data."""
+    files = sorted(glob.glob(os.path.join(rd5_dir, "*.rd5")))
+    assert files, f"no rd5 file in {rd5_dir}"
+    versions = {int(read_rd5(Path(f))[0].split(".")[0]) for f in files}
+    assert len(versions) == 1, f"rd5 files of several lookup versions: {versions}"
+    print(f"routing: {len(files)} rd5 files, {sum(map(os.path.getsize, files)):,} bytes, lookup version {min(versions)}")
+    return {"base_url": base, "lookup_version": versions.pop()}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--work", required=True)
@@ -99,6 +114,7 @@ def main():
     ap.add_argument("--repo", required=True)
     ap.add_argument("--tag", required=True)
     ap.add_argument("--previous", help="manifest.json committed on main; its services switches are kept")
+    ap.add_argument("--rd5", help="directory of the rd5 files released with this build (adds files.routing)")
     a = ap.parse_args()
 
     cmap = continents()
@@ -148,6 +164,8 @@ def main():
     files["routes"]["source_layer"] = "routes"
     files["cycling"]["source_layer"] = "cycling"
     files["bike_lanes"]["source_layer"] = "bike_lanes"
+    if a.rd5:  # additive too (app 0.25.0+); no url/bytes: one entry for many files
+        files["routing"] = routing(a.rd5, base)
     manifest = {
         "schema_version": SCHEMA_VERSION,
         "build": a.build,

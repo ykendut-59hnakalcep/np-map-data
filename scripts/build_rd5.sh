@@ -8,7 +8,8 @@
 #   needs: java 17+, python with requirements.txt (pyosmium), curl, GNU time (/usr/bin/time), osmium-tool (several
 #   extracts only), GDAL tools on PATH or behind the command prefix in $GDAL (e.g. "docker run --rm -v <work>:<work> ...").
 #   DELETE_EXTRACTS=1 deletes the extracts once they are merged (runner disk); otherwise they are kept.
-# Output: <work-dir>/tmp/segments/*.rd5 (5x5 degree files), <work-dir>/measure.md (seconds, peak memory, free disk per
+# Output: <work-dir>/tmp/segments/*.rd5 (5x5 degree files with 1" elevation; stubs without a .bef for their square in
+# <work-dir>/stubs/), <work-dir>/measure.md (seconds, peak memory, free disk per
 # step; sizes). Inputs and intermediate files are deleted as soon as the next step no longer needs them.
 # Same inputs give the same routing data; the rd5 files differ only in their creation timestamp (WayLinker).
 set -euo pipefail
@@ -136,5 +137,15 @@ measure unify "${JAVA[@]}" -Ddeletetmpfiles=true btools.mapcreator.PosUnifier \
   nodes55 unodes55 bordernids.dat bordernodes.dat "$WORK/bef"
 measure link "${JAVA[@]}" -DskipEncodingCheck=true btools.mapcreator.WayLinker \
   unodes55 waytiles55 bordernodes.dat restrictions.dat "$PROFILES/lookups.dat" "$PROFILES/all.brf" segments rd5
+# Stubs (squares without a .bef: ferry and buffer fragments outside the countries, elevation type 3) go to stubs/, so
+# segments/ holds only files with 1" elevation, the ones weekly.yml publishes (check_rd5.stubs)
+mkdir -p "$WORK/stubs" && rm -f "$WORK"/stubs/*.rd5
+python "$HERE/check_rd5.py" --stubs "$WORK/tmp/segments" "$WORK/bef" | while read -r n; do
+  if [ -n "$n" ]; then mv "$WORK/tmp/segments/$n" "$WORK/stubs/"; fi
+done
+ls "$WORK"/tmp/segments/*.rd5 > /dev/null   # at least one released file left
 size_row "rd5 ($(cd "$WORK/tmp/segments" && ls | tr '\n' ' '))" "$WORK"/tmp/segments/*.rd5
+if compgen -G "$WORK/stubs/*.rd5" > /dev/null; then
+  size_row "rd5 stubs, not published ($(cd "$WORK/stubs" && ls | tr '\n' ' '))" "$WORK"/stubs/*.rd5
+fi
 cat "$SIZES" >> "$MEASURE"

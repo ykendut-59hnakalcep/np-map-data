@@ -1,0 +1,86 @@
+name: rd5 tools
+description: >-
+  Tools for scripts/build_rd5.sh and scripts/check_rd5_routes.sh, shared by weekly.yml and rd5-dry-run.yml: JDK, BRouter
+  map creator (~/brouter), osmium-tool (~/osmium-bin, on PATH, cached), GNU time, GDAL Docker image. Exports the pins
+  below to the job's env (BROUTER_TAG, GDAL_IMAGE, ...) and writes setup.md (seconds per step) in the workspace.
+  Needs actions/checkout first. Every tool is pipeline only, never shipped (vault "Licence log").
+
+runs:
+  using: composite
+  steps:
+    - name: Pins
+      shell: bash
+      run: |
+        cat >> "$GITHUB_ENV" <<'EOF'
+        BROUTER_TAG=v1.7.11
+        BROUTER_COMMIT=ddceb13809a78ed8e0305f6ccf7b9dfa9bef2b68
+        GDAL_IMAGE=ghcr.io/osgeo/gdal:ubuntu-small-3.13.4
+        OSMIUM_TOOL_TAG=v1.19.1
+        OSMIUM_TOOL_COMMIT=18ac055a71ffebefb3b7407c0d324e2532770a79
+        LIBOSMIUM_TAG=v2.23.1
+        LIBOSMIUM_COMMIT=97dccf105391d410701ae8bd52170dc0ee041373
+        PROTOZERO_TAG=v1.8.2
+        PROTOZERO_COMMIT=af2f6e274e0a873a00e34d8c9ab99fca76898047
+        NLOHMANN_JSON_TAG=v3.12.0
+        NLOHMANN_JSON_COMMIT=55f93686c01528224f448c19128836e7df245f72
+        EOF
+        # BRouter: MIT, its lookups.dat (lookup version 11) must match the app's. Each COMMIT is the tag's commit, checked
+        # after the clone. GDAL: MIT and others. osmium-tool v1.19.1 GPL-3.0, built from source (Ubuntu's package is
+        # older); libosmium BSL-1.0, protozero BSD-2-Clause (+ Apache-2.0 part), nlohmann/json MIT (latest tags, checked 2026-12-20)
+    - name: osmium cache key
+      id: pins
+      shell: bash
+      run: echo "osmium_key=osmium-$OSMIUM_TOOL_COMMIT-$LIBOSMIUM_COMMIT-$PROTOZERO_COMMIT-$NLOHMANN_JSON_COMMIT-$RUNNER_OS" >> "$GITHUB_OUTPUT"
+
+    # the asserts at import time fail here, not after a 4 h build
+    - name: Script self-checks
+      shell: bash
+      run: (cd scripts && python -c "import check_rd5, dem_tiles")
+
+    - uses: actions/setup-java@v6.3.0
+      with:
+        distribution: temurin
+        java-version: "25"   # one JDK for the project (np-map uses Temurin 25); BRouter CI uses 17, Gradle 9.6 runs on 25
+
+    - name: Build BRouter map creator
+      shell: bash
+      run: |
+        echo "Free disk before the rd5 tools: $(df -h . | awk 'NR == 2 {print $4}')"
+        START=$SECONDS
+        git clone -q --depth 1 --branch "$BROUTER_TAG" https://github.com/abrensch/brouter.git ~/brouter
+        test "$(git -C ~/brouter rev-parse HEAD)" = "$BROUTER_COMMIT"
+        (cd ~/brouter && ./gradlew --no-daemon -q :brouter-server:fatJar)
+        ls -l ~/brouter/brouter-server/build/libs/
+        printf '| Step | Seconds |\n|---|---|\n| build BRouter %s (Gradle fatJar) | %s |\n' "$BROUTER_TAG" "$((SECONDS - START))" > setup.md
+
+    - name: Cache osmium-tool
+      id: osmium-cache
+      uses: actions/cache@v6.1.0
+      with:
+        path: ~/osmium-bin
+        key: ${{ steps.pins.outputs.osmium_key }}   # same key as before the move to this action (cache stays valid)
+
+    - name: Tools (GNU time, osmium-tool, GDAL image)
+      shell: bash
+      run: |
+        START=$SECONDS
+        # Boost program_options, bz2, zlib, expat, lz4: Ubuntu's libraries (runtime needed on a cache hit too)
+        sudo apt-get update -q && sudo apt-get install -y -q time cmake libboost-program-options-dev libbz2-dev zlib1g-dev libexpat1-dev liblz4-dev
+        if [ ! -x ~/osmium-bin/osmium ]; then
+          for r in osmcode/osmium-tool:$OSMIUM_TOOL_TAG:$OSMIUM_TOOL_COMMIT osmcode/libosmium:$LIBOSMIUM_TAG:$LIBOSMIUM_COMMIT \
+                   mapbox/protozero:$PROTOZERO_TAG:$PROTOZERO_COMMIT nlohmann/json:$NLOHMANN_JSON_TAG:$NLOHMANN_JSON_COMMIT; do
+            IFS=: read -r REPO TAG COMMIT <<< "$r"
+            git clone -q --depth 1 --branch "$TAG" "https://github.com/$REPO.git" "/tmp/osm-src/$REPO"
+            test "$(git -C "/tmp/osm-src/$REPO" rev-parse HEAD)" = "$COMMIT"
+          done
+          cmake -S /tmp/osm-src/osmcode/osmium-tool -B /tmp/osm-build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+            -DOSMIUM_INCLUDE_DIR=/tmp/osm-src/osmcode/libosmium/include -DPROTOZERO_INCLUDE_DIR=/tmp/osm-src/mapbox/protozero/include \
+            -DNLOHMANN_INCLUDE_DIR=/tmp/osm-src/nlohmann/json/single_include
+          cmake --build /tmp/osm-build -j"$(nproc)" --target osmium
+          mkdir -p ~/osmium-bin && cp /tmp/osm-build/src/osmium ~/osmium-bin/
+        fi
+        echo ~/osmium-bin >> "$GITHUB_PATH"
+        ~/osmium-bin/osmium version | head -1
+        docker pull -q "$GDAL_IMAGE"
+        docker run --rm "$GDAL_IMAGE" gdalinfo --version
+        echo "| apt packages, osmium-tool $OSMIUM_TOOL_TAG (cache hit: ${{ steps.osmium-cache.outputs.cache-hit == 'true' }}), pull GDAL image | $((SECONDS - START)) |" >> setup.md

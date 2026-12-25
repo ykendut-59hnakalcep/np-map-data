@@ -211,6 +211,25 @@ if os.path.exists(man_path):
     bl = man["files"]["bike_lanes"]
     assert bl["source_layer"] == "bike_lanes" and bl["name"] == f"bike-lanes-{man['build']}.pmtiles" and bl["url"].endswith("/" + bl["name"])
     assert len(read_seq("all.bike-lanes.geojsonseq")) == len(lanes)  # fed twice, merged to one per way and side
+    # files.routing (test.yml passes --rd5 with one synthetic file): the release folder of this build, as the app's
+    # DataManifest.routingBaseUrl wants it (trailing slash), and lookup version 11 (app RoutingCells.LOOKUP_VERSION)
+    folder = man["files"]["stats"]["url"].rsplit("/", 1)[0] + "/"
+    assert man["files"]["routing"] == {"base_url": folder, "lookup_version": 11}, man["files"]["routing"]
+    assert folder.endswith(f"/releases/download/{man['tag']}/"), folder
+    import tempfile  # noqa: E401
+    from publish import routing  # noqa: E402
+    sys.path.insert(0, os.path.dirname(__file__))
+    from make_rd5 import write_rd5  # noqa: E402
+    with tempfile.TemporaryDirectory() as d:
+        write_rd5(os.path.join(d, "E15_N45.rd5"), 11)
+        assert routing(d, "b/") == {"base_url": "b/", "lookup_version": 11}
+        write_rd5(os.path.join(d, "E20_N45.rd5"), 10)
+        try:
+            routing(d, "b/")
+        except AssertionError:
+            pass
+        else:
+            raise AssertionError("accepted rd5 files of two lookup versions")
     # Service switches: default = Nominatim URL; services.yml "off" stores null and touches nothing else;
     # the next build keeps null (a removed key would turn it back on); a URL turns it on again
     nom = "https://nominatim.openstreetmap.org/reverse"

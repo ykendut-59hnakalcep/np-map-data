@@ -1,5 +1,6 @@
 {
-  "comment": "Regions built by the weekly workflow. iso = ISO 3166-1 alpha-2; geofabrik = path on download.geofabrik.de without -latest.osm.pbf; subdivision_admin_level = override for the first-level ISO 3166-2 units (null = lowest admin_level > 2 that carries ISO3166-2 codes); coastal = land clipping needed (not implemented yet, G38: land area of coastal countries includes territorial sea).",
+  "comment": "Regions built by the weekly workflow. iso = ISO 3166-1 alpha-2; geofabrik = path on download.geofabrik.de without -latest.osm.pbf; subdivision_admin_level = override for the first-level ISO 3166-2 units (null = lowest admin_level > 2 that carries ISO3166-2 codes); coastal = land clipping needed (not implemented yet, G38: land area of coastal countries includes territorial sea). rd5_expected = BRouter rd5 files (5x5 degree squares with land of these regions, south-west corner) that a build of all regions must publish (weekly.yml, rd5-dry-run.yml): update it when regions change.",
+  "rd5_expected": ["E5_N45.rd5", "E5_N50.rd5", "E10_N40.rd5", "E10_N45.rd5", "E10_N50.rd5", "E15_N40.rd5", "E15_N45.rd5", "E15_N50.rd5", "E20_N40.rd5", "E20_N45.rd5", "E20_N50.rd5", "E25_N40.rd5", "E25_N45.rd5"],
   "regions": [
     {"iso": "HU", "geofabrik": "europe/hungary", "subdivision_admin_level": 6, "coastal": false},
     {"iso": "AT", "geofabrik": "europe/austria", "subdivision_admin_level": null, "coastal": false},

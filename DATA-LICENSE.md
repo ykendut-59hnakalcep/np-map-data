@@ -2,6 +2,13 @@
 
 Applies to all data files published by this repository (releases and manifest.json). Data © OpenStreetMap contributors.
 
+The BRouter routing files (`*.rd5` in the releases since the weekly build adds them) are OpenStreetMap data under this
+licence and also contain elevation produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and
+Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. The organisations in
+charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus
+WorldDEM-30. Anyone using the elevation in these files is bound by the Copernicus DEM licence, full text in
+[licenses/Copernicus-DEM-GLO-30.md](licenses/Copernicus-DEM-GLO-30.md).
+
 ## Open Data Commons Open Database License (ODbL)
 
 ### Preamble
