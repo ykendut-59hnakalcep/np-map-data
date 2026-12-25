@@ -140,7 +140,10 @@ measure link "${JAVA[@]}" -DskipEncodingCheck=true btools.mapcreator.WayLinker \
 # Stubs (squares without a .bef: ferry and buffer fragments outside the countries, elevation type 3) go to stubs/, so
 # segments/ holds only files with 1" elevation, the ones weekly.yml publishes (check_rd5.stubs)
 mkdir -p "$WORK/stubs" && rm -f "$WORK"/stubs/*.rd5
-python "$HERE/check_rd5.py" --stubs "$WORK/tmp/segments" "$WORK/bef" | while read -r n; do mv "$WORK/tmp/segments/$n" "$WORK/stubs/"; done
+python "$HERE/check_rd5.py" --stubs "$WORK/tmp/segments" "$WORK/bef" | while read -r n; do
+  if [ -n "$n" ]; then mv "$WORK/tmp/segments/$n" "$WORK/stubs/"; fi
+done
+ls "$WORK"/tmp/segments/*.rd5 > /dev/null   # at least one released file left
 size_row "rd5 ($(cd "$WORK/tmp/segments" && ls | tr '\n' ' '))" "$WORK"/tmp/segments/*.rd5
 if compgen -G "$WORK/stubs/*.rd5" > /dev/null; then
   size_row "rd5 stubs, not published ($(cd "$WORK/stubs" && ls | tr '\n' ' '))" "$WORK"/stubs/*.rd5

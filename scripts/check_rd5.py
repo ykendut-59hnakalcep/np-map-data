@@ -72,7 +72,8 @@ assert route_stats('<!-- track-length = 100 filtered ascend = 5 plain-ascend = 3
 
 if __name__ == "__main__" and sys.argv[1:2] == ["--stubs"]:  # check_rd5.py --stubs <segments-dir> <bef-dir>: one name per line
     seg_dir, bef_dir = Path(sys.argv[2]), Path(sys.argv[3])
-    print("\n".join(stubs([f.name for f in seg_dir.glob("*.rd5")], {f.name for f in bef_dir.glob("*.bef")})))
+    for name in stubs([f.name for f in seg_dir.glob("*.rd5")], {f.name for f in bef_dir.glob("*.bef")}):
+        print(name)  # nothing at all when there is no stub: an empty line would make build_rd5.sh move segments/ itself
 elif __name__ == "__main__":
     seg_dir, lookups, bef_dir, expected, routes = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3]), sys.argv[4], sys.argv[5:]
     assert len(routes) % 2 == 0, "routes come as pairs: <route.gpx> <min ascent m>"
