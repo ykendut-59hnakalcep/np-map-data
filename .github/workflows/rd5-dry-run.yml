@@ -4,7 +4,7 @@ name: Routing data dry run (rd5)
 # files for the weekly build's countries (or a subset) with Copernicus GLO-30 elevation and measures time, memory, disk
 # and sizes (job summary). Several extracts are merged into one input (osmium-tool, GPL-3.0, pipeline only) so ways
 # that cross a border link both sides. Output is a workflow artifact only, never a release: the app does not read it.
-# Not the brouter.de files (CGIAR SRTM elevation, no redistribution). Manual, or on pull requests that change the rd5 build.
+# Not the brouter.de files (CGIAR SRTM elevation, no redistribution). Manual only (owner 2026-12-25: no 4-hour trial on every push).
 on:
   workflow_dispatch:
     inputs:
@@ -12,12 +12,6 @@ on:
         description: "Comma-separated iso codes from config/regions.json (e.g. HU for Hungary only)"
         type: string
         default: "HU,AT,SK,CZ,SI,HR,RO,PL,DE"
-  pull_request:
-    paths:
-      - .github/workflows/rd5-dry-run.yml
-      - scripts/build_rd5.sh
-      - scripts/dem_tiles.py
-      - scripts/check_rd5.py
 
 permissions:
   contents: read
