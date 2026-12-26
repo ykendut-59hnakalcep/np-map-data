@@ -58,13 +58,9 @@ jobs:
               print(iso, regions[iso])   # KeyError = unknown iso code
           ' "$COUNTRIES" > rd5-regions.txt
           # One Geofabrik snapshot for all: the -latest link redirects to a dated file (<name>-YYMMDD.osm.pbf, kept for
-          # several days); every extract is fetched with the first one's date, so osmium merge gets one point in time and a
+          # several days); every extract is fetched with one date (the newest one every region has), so osmium merge gets one point in time and a
           # resumed download (-C -) cannot splice two days.
-          read -r _ FIRST < rd5-regions.txt
-          LATEST="https://download.geofabrik.de/$FIRST/${FIRST##*/}-latest.osm.pbf"
-          DATE=$(curl -fsSI --connect-timeout 60 --retry 5 --retry-delay 60 --retry-all-errors -A "$USER_AGENT" "$LATEST" \
-            | tr -d '\r' | awk 'tolower($1) == "location:" {print $2}' | grep -oE -- '-[0-9]{6}\.osm\.pbf$' | tr -dc 0-9)
-          [ ${#DATE} -eq 6 ] || { echo "no dated file behind $LATEST" >&2; exit 1; }
+          DATE=$(scripts/geofabrik_snapshot.sh rd5-regions.txt)   # newest date every region has
           echo "Geofabrik snapshot $DATE"
           while read -r ISO PATH_; do
             START=$SECONDS

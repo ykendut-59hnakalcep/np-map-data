@@ -72,11 +72,8 @@ jobs:
           # One Geofabrik snapshot for all (as rd5-dry-run.yml): the -latest link redirects to a dated file
           # (<name>-YYMMDD.osm.pbf, kept for several days). Fetching that fixed file means a resumed download (-C -) can
           # never splice two versions, and every country is from the same day (owner 2026-12-25).
-          read -r _ FIRST _ < regions.txt
-          LATEST="https://download.geofabrik.de/$FIRST/${FIRST##*/}-latest.osm.pbf"
-          DATE=$(curl -fsSI --connect-timeout 60 --retry 5 --retry-delay 60 --retry-all-errors -A "$USER_AGENT" "$LATEST" \
-            | tr -d '\r' | awk 'tolower($1) == "location:" {print $2}' | grep -oE -- '-[0-9]{6}\.osm\.pbf$' | tr -dc 0-9)
-          [ ${#DATE} -eq 6 ] || { echo "no dated file behind $LATEST" >&2; exit 1; }
+          # The date is the newest one every country has (scripts/geofabrik_snapshot.sh; 2026-12-26 the first country was a day ahead).
+          DATE=$(scripts/geofabrik_snapshot.sh regions.txt)
           echo "Geofabrik snapshot $DATE"
           while read -r ISO PATH_ LEVEL; do
             echo "::group::$ISO"
