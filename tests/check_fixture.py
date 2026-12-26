@@ -1,9 +1,10 @@
 """Check the outputs built from tests/make_fixture.py (synthetic data). See README "Test".
 
 Usage: check_fixture.py WORK_DIR
-Always checks <WORK>/HU-*.{json,geojsonseq}; if present also the merged files, PMTiles headers and manifest.json.
+Always checks <WORK>/HU-*.{json,geojsonseq,jsonl}; if present also the merged files, PMTiles headers, the search files
+(search_index.py) and manifest.json.
 """
-import json, os, sys
+import json, os, re, sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 from build_region import bike_lanes, distance_km, osmc_color, route_color  # noqa: E402
@@ -29,6 +30,58 @@ assert route_color({"jel": "kt"}) == "blue" and route_color({"jel": "t"}) is Non
 assert route_color({"osmc:symbol": "red:white:red_bar", "colour": "blue", "jel": "z"}) == "red" and route_color({}) is None
 assert distance_km("12,5 km") == 12.5 and distance_km("800 m") == 0.8 and distance_km("3") == 3.0
 assert distance_km("1 mi") == 1.61 and distance_km("about 5 km") is None and distance_km(None) is None
+
+# Offline search rules (vault "70 - Design/71 - Search"). Fold vectors: byte-identical file in np-map
+# (app/src/test/resources/fold_vectors.tsv); both tests assert FOLD_VECTORS_SHA256, so a one-sided edit fails
+import hashlib  # noqa: E402
+from build_region import number, search_kind, search_names, super_children  # noqa: E402
+from search_fold import FOLD_VECTORS_SHA256, fold  # noqa: E402
+from search_index import importance, merge_parks, resolve  # noqa: E402
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fold_vectors.tsv"), "rb") as f:
+    vec = f.read()
+assert hashlib.sha256(vec).hexdigest() == FOLD_VECTORS_SHA256, hashlib.sha256(vec).hexdigest()
+vec = [line.split("\t") for line in vec.decode("utf-8").split("\n") if line and not line.startswith("#")]
+assert len(vec) == 32 and all(len(v) == 2 for v in vec), vec
+for given, want in vec:
+    assert fold(given) == want, (given, fold(given), want)
+N = {"name": "X"}
+assert search_kind({**N, "place": "village"}, "n") == 3 and search_kind({"place": "village"}, "n") is None
+assert search_kind({**N, "place": "village"}, "a") is None and search_kind({**N, "natural": "peak"}, "a") is None  # nodes only
+assert search_kind({**N, "amenity": "shelter"}, "n") == 42 and search_kind({**N, "amenity": "shelter", "shelter_type": "public_transport"}, "n") is None
+assert search_kind({**N, "man_made": "tower"}, "a") is None and search_kind({**N, "man_made": "tower", "tower:type": "observation"}, "a") == 44
+assert search_kind({**N, "tourism": "information"}, "n") is None and search_kind({**N, "tourism": "information", "information": "office"}, "n") == 48
+assert [search_kind({**N, "natural": "water", "water": w}, "a") for w in ("lake", "reservoir", "pond")] == [53, 54, None]
+assert search_kind({**N, "natural": "water", "water": "lake"}, "n") is None  # lakes: areas only
+assert search_kind({**N, "tourism": "attraction", "historic": "castle"}, "a") == 64  # the specific tag wins
+assert search_kind({**N, "tourism": "hotel"}, "n") is None and search_kind({**N, "place": "locality"}, "n") is None  # S1, noise
+assert search_names({"name": "A", "name:hu": "B", "alt_name": "C; D;", "short_name": "E", "int_name": "F"}) == ({"name": "A", "name:hu": "B"}, ["C", "D", "E"])
+assert number("1014 m") == 1014 and number("1 234") == 1234 and number("12,5") == 12.5 and number("abc") is None and number(None) is None
+assert super_children({"type": "route_master", "route_master": "hiking"}, [("r", 1), ("r", 2)]) == [1, 2]
+assert super_children({"type": "route", "route": "hiking"}, [("r", 1), ("w", 2)]) is None  # has ways: a route of its own
+assert super_children({"type": "superroute", "route": "bicycle"}, [("r", 1)]) is None and super_children({"type": "superroute"}, [("r", 1)]) == [1]
+# Superroute children: cycle guard and depth <= 4 (r0 -> r1 -> r2 -> r3 -> r4 still reach r4's child route)
+assert resolve("r1", {"r1": {"children": ["r2", "r1", "r9"]}, "r2": {"children": ["r1", "r3", "r9"]}}, {"r3": {}, "r9": {}}) == ["r3", "r9"]
+deep = {f"r{i}": {"children": [f"r{i + 1}"]} for i in range(9)}
+assert resolve("r0", deep, {"r5": {}}) == ["r5"] and resolve("r0", deep, {"r6": {}}) == []
+# Importance (design §5): settlement + population + wikidata; park II; route child; peak by ele; cap 255
+assert [importance({"kind": k, "extra": x, **c}) for k, x, c in (
+    (3, {"pop": 1234, "wd": 1}, {}), (10, {"cat": "II", "km2": 1}, {}), (10, {"cat": "V", "km2": 100}, {}),
+    (20, {"net": "rwn"}, {"child": True}), (20, {}, {}), (30, {"ele": 1014}, {}), (30, {"ele": 9000}, {}),
+    (1, {"pop": 10 ** 7, "wd": 1}, {}), (47, {}, {}))] == [189, 230, 140, 120, 90, 140, 180, 255, 80]
+
+
+def park(osm, bbox, km2, name="Nagy-hegy"):
+    return {"osm": osm, "kind": 10, "iso": "HU", "name": {"name": name}, "alt": [], "bbox": bbox, "extra": {"km2": km2}}
+
+
+# Same name, 3.8 km apart: one row (largest part r2, joined bbox, the other part's names indexed); 60 km away or another
+# name: own rows
+parks = {p["osm"]: p for p in (park("w1", [19.0, 47.0, 19.1, 47.1], 5), park("r2", [19.15, 47.0, 19.2, 47.1], 9),
+                               park("w3", [20.0, 47.0, 20.1, 47.1], 1), park("w4", [19.0, 47.0, 19.1, 47.1], 2, "Other"))}
+parks["w1"]["alt"] = ["Nagy-hegy TT"]
+assert merge_parks(parks) == 1 and sorted(parks) == ["r2", "w3", "w4"], sorted(parks)
+assert parks["r2"]["bbox"] == [19.0, 47.0, 19.2, 47.1] and parks["r2"]["alt"] == ["Nagy-hegy", "Nagy-hegy TT"], parks["r2"]
+print("search rules OK")
 
 # Stats and protected areas (Q1, Q2): C (protect_class 22) excluded, overlap of A (II) and B (V) counted in II
 with open(os.path.join(work, "HU-stats.json"), encoding="utf-8") as f:
@@ -123,6 +176,42 @@ assert regs == [
     {"code": "HU-BB", "name": "East", "parent": "HU", "bbox": [20.0, 47.0, 21.0, 48.0], "cover": [[y, 567, 572] for y in rows]},
 ], regs
 print("region outputs OK")
+
+# Search input (build_region.write_search): named places, peaks, POIs, areas, protected areas and every hiking route
+# with ways; unnamed peak, place=locality, the public transport shelter and the village outside the country left out
+with open(os.path.join(work, "HU-search.jsonl"), encoding="utf-8") as f:
+    srows = [json.loads(line) for line in f]
+named = {}
+for r in srows:
+    if r["kind"] != 20:
+        named.setdefault(r["name"]["name"], []).append(r)
+assert {k: sorted(r["kind"] for r in v) for k, v in named.items()} == {
+    "Szentgyörgy": [3], "Matra Peak": [30], "Hut F": [40], "Castle G": [64, 64], "Park A": [10], "Landscape B": [10],
+    "Reserve D": [10]}, named.keys()
+v = named["Szentgyörgy"][0]
+assert v == {"osm": v["osm"], "kind": 3, "name": {"name": "Szentgyörgy"}, "alt": [], "lon": 20.2, "lat": 47.2, "bbox": None,
+             "extra": {"pop": 1234, "wd": 1}, "sub": "HU-BB"} and v["osm"][0] == "n", v
+pk = named["Matra Peak"][0]
+assert pk["name"] == {"name": "Matra Peak", "name:hu": "Kékes"} and pk["extra"] == {"ele": 1014} and pk["sub"] == "HU-AA", pk
+assert named["Hut F"][0]["alt"] == ["Mátraháza menedékház", "Other Hut"], named["Hut F"]
+castle = sorted(named["Castle G"], key=lambda r: r["osm"][0])
+assert [r["osm"][0] for r in castle] == ["n", "w"] and castle[1]["bbox"] == [20.4, 47.4, 20.45, 47.45], castle
+assert 20.4 < castle[1]["lon"] < 20.45 and 47.4 < castle[1]["lat"] < 47.45 and castle[0]["bbox"] is None, castle
+pa = named["Park A"][0]
+assert pa["alt"] == ["Park A Nemzeti Park"] and pa["name"] == {"name": "Park A", "name:hu": "A park"}, pa
+assert pa["extra"]["cat"] == "II" and pa["extra"]["cover"] == "565,356,568,360" and near(pa["extra"]["km2"], 1342.8), pa
+assert pa["bbox"] == [19.2, 47.2, 19.6, 47.6] and pa["osm"] == "w4", pa
+sroutes = {r["osm"]: r for r in srows if r["kind"] == 20}
+assert sorted(sroutes) == sorted(rels), sorted(sroutes)  # every hiking route with ways, named or not
+r5 = sroutes["r5"]
+assert (r5["lon"], r5["lat"], r5["bbox"], r5["name"]) == (19.5, 47.5, [19.1, 47.5, 19.9, 47.5], {"name": "Trail E", "name:hu": "E túra"}), r5
+assert {k: v for k, v in r5["extra"].items() if k != "len"} == {"ref": "K", "net": "rwn", "km": 12.5} and abs(r5["extra"]["len"] - 60.27) < 0.1, r5
+assert sroutes["r6"]["name"] == {} and sroutes["r6"]["extra"]["km"] == 0.8, sroutes["r6"]
+with open(os.path.join(work, "HU-search-supers.json"), encoding="utf-8") as f:
+    sup = json.load(f)
+assert sup == {"r8": {"name": {"name": "Super (no ways)"}, "alt": [], "ref": "OKT", "net": "iwn", "wd": 0, "children": ["r5"]},
+               "r24": {"name": {"name": "Master H"}, "alt": [], "ref": None, "net": None, "wd": 0, "children": ["r10", "r24"]}}, sup
+print("search input OK")
 
 # Merge (the CI test feeds HU-features twice): one feature per osm_id, same properties
 if os.path.exists(os.path.join(work, "all.geojsonseq")):
@@ -313,3 +402,82 @@ if os.path.exists(man_path):
         assert hu == everything > 0 and aa <= hu and bb <= hu <= aa + bb, (key, hu, aa, bb, everything)
     assert all(sorted(x["bytes"]) == ["bike_lanes", "cycling", "protected_areas", "routes"] for x in rf["regions"])
     print("regions file OK:", [(x["code"], x["bytes"]) for x in rf["regions"]])
+
+# Search files (scripts/search_index.py; the CI test adds region XX from tests/make_border.py). SEARCH_SQL is a copy of
+# the app's query (np-map data/search/SearchRules.kt, vault "71 - Search" §4.2): change both together. Bound as the
+# app binds it (framework rawQuery: strings only), so :n is text here too.
+SEARCH_SQL = """
+SELECT p.rowid, p.*, MIN(CASE WHEN k.key = :q THEN 0
+                              WHEN substr(k.key, 1, :n) = :q THEN 1 ELSE 2 END) AS tier
+FROM keys_fts f JOIN keys k ON k.rowid = f.docid JOIN places p ON p.rowid = k.place
+WHERE keys_fts MATCH :m
+GROUP BY p.rowid ORDER BY tier, p.importance DESC LIMIT 100;
+"""
+from glob import glob  # noqa: E402
+gzs = sorted(glob(os.path.join(work, "search-*.sqlite.gz")))
+if gzs:
+    import gzip, shutil, sqlite3, tempfile  # noqa: E401
+    sqlite3.connect(":memory:").execute("CREATE VIRTUAL TABLE t USING fts4(x)")  # the runner's SQLite has FTS4
+    build = re.fullmatch(r"search-HU-(.+)\.sqlite\.gz", os.path.basename(gzs[0])).group(1)
+    assert [os.path.basename(p) for p in gzs] == [f"search-HU-{build}.sqlite.gz", f"search-XX-{build}.sqlite.gz"], gzs
+    tmp = tempfile.mkdtemp()
+
+    def open_search(iso):
+        raw = os.path.join(tmp, f"{iso}.sqlite")
+        with gzip.open(os.path.join(work, f"search-{iso}-{build}.sqlite.gz"), "rb") as fi, open(raw, "wb") as fo:
+            shutil.copyfileobj(fi, fo)
+        con = sqlite3.connect(f"file:{raw}?mode=ro", uri=True)
+        con.row_factory = sqlite3.Row
+        return con
+
+    def hits(con, query):
+        q = fold(query)
+        return [dict(r) for r in con.execute(SEARCH_SQL, {"q": q, "n": str(len(q)), "m": " ".join(w + "*" for w in q.split())})]
+
+    con = open_search("HU")
+    assert con.execute("PRAGMA user_version").fetchone()[0] == 1
+    assert dict(con.execute("SELECT key, value FROM meta").fetchall()) == {"schema": "1", "build": build, "country": "HU"}
+    ddl = " ".join(r[0] for r in con.execute("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL"))
+    assert "fts4" in ddl and "fts5" not in ddl.lower() and "STRICT" not in ddl and "GENERATED" not in ddl.upper(), ddl
+    places = {r["osm"]: dict(r) for r in con.execute("SELECT * FROM places")}
+    assert len(places) == 15 and sorted(o for o, r in places.items() if r["kind"] == 20) == ["r10", "r11", "r13", "r22", "r24", "r5", "r8", "r9"], sorted(places)
+    # Tiers (A2): name:hu exact -> 0, alt_name prefix -> 1, a later word -> 2
+    h = hits(con, "kékes")
+    assert [(x["name"], x["name_hu"], x["kind"], x["tier"], x["extra"]) for x in h] == [("Matra Peak", "Kékes", 30, 0, '{"ele":1014}')], h
+    assert [(x["name"], x["tier"]) for x in hits(con, "Matraháza")] == [("Hut F", 1)] and [(x["name"], x["tier"]) for x in hits(con, "meneDEK")] == [("Hut F", 2)]
+    # Superroute r8: one row, ref in tier 0, the child's bbox joined over the border (XX copy) and its middle point
+    h = hits(con, "OKT")
+    assert len(h) == 1 and (h[0]["osm"], h[0]["kind"], h[0]["tier"], h[0]["importance"]) == ("r8", 20, 0, 220), h
+    assert (h[0]["w"], h[0]["s"], h[0]["e"], h[0]["n"], h[0]["lon"], h[0]["lat"]) == (19100000, 47500000, 20100000, 47500000, 19500000, 47500000), h
+    assert {k: v for k, v in json.loads(h[0]["extra"]).items() if k != "km"} == {"ref": "OKT", "net": "iwn"}, h
+    h = hits(con, "e tura")  # child with its own name: kept, importance rwn 160 - 40
+    assert [(x["osm"], x["tier"], x["importance"], x["name"], x["name_hu"]) for x in h] == [("r5", 0, 120, "Trail E", "E túra")], h
+    assert (h[0]["w"], h[0]["e"]) == (19100000, 20100000), h
+    h = hits(con, "master")  # route_master with a cycle: r10's bbox; "master h" starts with the query: tier 1
+    assert [(x["osm"], x["tier"], x["w"], x["s"], x["e"], x["n"]) for x in h] == [("r24", 1, 19100000, 47600000, 19700000, 47600000)], h
+    assert [(x["osm"], x["importance"]) for x in hits(con, "jel blue")] == [("r10", 70)]
+    h = hits(con, "castle g")  # node beside its area dropped
+    assert len(h) == 1 and h[0]["osm"][0] == "w" and h[0]["kind"] == 64 and h[0]["w"] == 20400000, h
+    h = hits(con, "szentgyorgy")
+    assert [(x["kind"], x["sub"], x["importance"], x["tier"], x["w"]) for x in h] == [(3, "HU-BB", 189, 0, None)], h
+    h = hits(con, "park a")
+    assert (h[0]["osm"], h[0]["tier"], h[0]["importance"], h[0]["name_hu"], h[0]["extra"]) == ("w4", 0, 230, "A park", '{"cat":"II","cover":"565,356,568,360"}'), h
+    assert [x["tier"] for x in hits(con, "park a nemzeti")] == [1]  # official_name
+    assert hits(con, "outside") == hits(con, "field h") == hits(con, "bus stop") == hits(con, "trail x") == [], "left out"
+    assert hits(con, "K")[0]["osm"] in ("r13", "r5")  # one letter still matches (the app asks for 2)
+    con.close()
+    con = open_search("XX")
+    assert [(r["osm"], r["name"], r["kind"], r["sub"]) for r in con.execute("SELECT * FROM places")] == [("n999999", "Határfalu", 3, "XX-AA")]
+    con.close()
+    shutil.rmtree(tmp)
+    print("search files OK")
+    if os.path.exists(man_path):
+        from publish import sha256  # noqa: E402
+        se = man["files"]["search"]
+        assert se["schema"] == 1 and sorted(se["countries"]) == ["HU"], se  # countries of the stats only
+        a = se["countries"]["HU"]
+        path = os.path.join(work, a["name"])
+        assert a["name"] == f"search-HU-{man['build']}.sqlite.gz" and a["url"] == f"{folder}{a['name']}", a
+        assert re.fullmatch(r"https://github\.com/[^/]+/[^/]+/releases/download/data-[^/]+/search-[A-Z]{2}-[^/]+\.sqlite\.gz", a["url"]), a
+        assert a["bytes"] == os.path.getsize(path) <= 64 << 20 and a["sha256"] == sha256(path), a
+        print("manifest files.search OK:", se)

@@ -19,6 +19,13 @@ Outputs (in --out):
   <iso>-stats.json            country + subdivision statistics (continent added by merge step)
   <iso>-regions.json          [{code, name, parent, bbox, cover}] of the same country and subdivisions (regions.py);
                               publish.py adds the bytes per PMTiles file and writes regions-<build>.json
+  <iso>-search.jsonl          offline search input (vault "70 - Design/71 - Search" §3.1), one row per object whose point
+                              lies in the country: {osm, kind, name: {name, name:xx}, alt: [indexed-only names], lon, lat,
+                              bbox: [w, s, e, n] or null, sub: ISO 3166-2 or null, extra: {pop, ele, wd, cat, cover, km2,
+                              ref, net, km, len}}. Every hiking route with ways has a row (unnamed ones too: superroute
+                              children); scripts/search_index.py merges the regions and writes the SQLite files
+  <iso>-search-supers.json    {osm_id: {name, alt, ref, net, wd, children: [osm_id]}} of hiking superroutes, route_master
+                              relations and hiking routes made of relations only (resolved by search_index.py)
 """
 import argparse, json, math, re, sys
 from pathlib import Path
@@ -27,10 +34,11 @@ import numpy as np
 import osmium
 import shapely
 import shapely.geometry
+import shapely.errors
 import shapely.prepared
 from shapely import wkb
 from shapely.ops import unary_union
-from pyproj import Transformer
+from pyproj import Geod, Transformer
 
 from regions import bbox, cover, cover_box, cover_tiles
 
@@ -54,6 +62,29 @@ ROADS = {c + s for c in ("motorway", "trunk", "primary", "secondary", "tertiary"
 # G21. The order is also the left-to-right slot order where routes share a way (route_segments.py).
 OSMC_COLORS = ("red", "blue", "green", "yellow", "black", "white", "orange", "purple", "brown", "gray")
 JEL_COLORS = {"k": "blue", "p": "red", "s": "yellow", "z": "green"}  # HU jel=*: first letter = kék, piros, sárga, zöld
+# Offline search (vault "70 - Design/71 - Search" §3.4, kind codes are the contract with the app): (key, value, kind,
+# shapes: "n" node, "a" area). First match wins, so the specific tags come before tourism=attraction. Settlements, peaks,
+# springs, caves, waterfalls and stations are read as nodes only; lakes as areas only. No accommodation (S1).
+SEARCH_TAGS = [("place", v, k, "n") for v, k in (("city", 1), ("town", 2), ("village", 3), ("hamlet", 4), ("suburb", 5))] + [
+    ("natural", "peak", 30, "n"), ("natural", "volcano", 31, "n"), ("natural", "saddle", 32, "n"),
+    ("tourism", "alpine_hut", 40, "na"), ("tourism", "wilderness_hut", 41, "na"), ("amenity", "shelter", 42, "na"),
+    ("tourism", "viewpoint", 43, "na"), ("man_made", "tower", 44, "na"), ("tourism", "camp_site", 45, "na"),
+    ("tourism", "caravan_site", 46, "na"), ("tourism", "picnic_site", 47, "na"), ("tourism", "information", 48, "na"),
+    ("natural", "spring", 50, "n"), ("natural", "cave_entrance", 51, "n"), ("waterway", "waterfall", 52, "n"),
+    ("natural", "water", 53, "a"), ("natural", "water", 54, "a"),
+    ("historic", "castle", 64, "na"), ("historic", "ruins", 65, "na"), ("historic", "archaeological_site", 66, "na"),
+    ("historic", "monument", 67, "na"), ("historic", "fort", 68, "na"), ("historic", "city_gate", 69, "na"),
+    ("historic", "manor", 70, "na"), ("tourism", "museum", 61, "na"), ("tourism", "zoo", 62, "na"),
+    ("tourism", "theme_park", 63, "na"), ("railway", "station", 80, "n"), ("railway", "halt", 81, "n"),
+    ("aerialway", "station", 82, "na"), ("tourism", "attraction", 60, "na")]
+SEARCH_WHEN = {42: lambda t: t.get("shelter_type") != "public_transport", 44: lambda t: t.get("tower:type") == "observation",
+               48: lambda t: t.get("information") == "office", 53: lambda t: t.get("water") == "lake",
+               54: lambda t: t.get("water") == "reservoir"}
+SEARCH_KEYS = ("place", "natural", "tourism", "historic", "amenity", "man_made", "railway", "aerialway", "waterway",
+               "route_master")  # route_master: type=route_master relations reach the superroute step
+ROUTE_KIND = 20
+PROTECTED_KIND = 10
+GEOD = Geod(ellps="WGS84")
 
 
 def known_color(value):
@@ -120,6 +151,45 @@ def names(t, props):
     return props
 
 
+def search_names(t):
+    """(shown, indexed): shown = name and name:xx as names(); indexed-only = alt_name (split at ;), official_name,
+    short_name, loc_name (vault 71 - Search §3.1 Names)."""
+    alt = (t.get("alt_name") or "").split(";") + [t.get(k) or "" for k in ("official_name", "short_name", "loc_name")]
+    return names(t, {}), [v.strip() for v in alt if v.strip()]
+
+
+def search_kind(t, shape):
+    """Search kind code of a named object (SEARCH_TAGS), else None. shape: "n" node, "a" area."""
+    if not t.get("name"):
+        return None
+    for key, value, kind, shapes in SEARCH_TAGS:
+        if shape in shapes and t.get(key) == value and SEARCH_WHEN.get(kind, lambda _: True)(t):
+            return kind
+    return None
+
+
+def number(value):
+    """Leading number of a tag value ("1014", "1014 m", "1 234", "12,5"), else None."""
+    m = re.match(r"\s*(-?\d+(?:[.,]\d+)?)", (value or "").replace(" ", ""))
+    return float(m.group(1).replace(",", ".")) if m else None
+
+
+def search_row(osm_id, kind, t, lon, lat, bbox=None, extra=None):
+    """One <iso>-search.jsonl row; extra gets the importance inputs of the tags (population, ele, wikidata)."""
+    shown, alt = search_names(t)
+    x = dict(extra or {})
+    pop = number(re.sub(r"[,.']", "", t.get("population") or "")) if kind <= 5 else None  # thousands separators
+    if pop:
+        x["pop"] = int(pop)
+    ele = number(t.get("ele")) if 30 <= kind <= 48 else None
+    if ele is not None:
+        x["ele"] = round(ele)
+    if t.get("wikidata"):
+        x["wd"] = 1
+    return {"osm": osm_id, "kind": kind, "name": shown, "alt": alt, "lon": round(lon, 7), "lat": round(lat, 7),
+            "bbox": [round(v, 7) for v in bbox] if bbox else None, "extra": x}
+
+
 def route_props(rid, t):
     props = names(t, {"osm_id": f"r{rid}"})
     cycling = t.get("route") in CYCLE_TYPES
@@ -138,38 +208,74 @@ def route_props(rid, t):
     return props
 
 
+def is_route(t):
+    """Hiking/foot route, or a bicycle/mtb route that is signposted (state=proposed ones are not on the ground yet)."""
+    return t.get("type") == "route" and (t.get("route") in ROUTE_TYPES
+                                         or t.get("route") in CYCLE_TYPES and t.get("state") != "proposed")
+
+
 def wanted(o):
-    """Objects the pipeline reads: protected areas, admin boundaries (country + ISO 3166-2 units), hiking/foot routes,
-    bicycle/mtb routes that are signposted (state=proposed ones are not on the ground yet)."""
+    """Ways and relations the pipeline reads: protected areas, admin boundaries (country + ISO 3166-2 units), routes
+    (is_route), named search areas (search_kind; search nodes are read in prefilter() itself)."""
     t = o.tags
-    if t.get("boundary") in ("protected_area", "national_park") or t.get("leisure") == "nature_reserve":
-        return category(t) is not None
+    if (t.get("boundary") in ("protected_area", "national_park") or t.get("leisure") == "nature_reserve") \
+            and category(t) is not None or search_kind(t, "a") is not None:
+        return True
     if o.type_str() != "r":
         return False
     if t.get("boundary") == "administrative":
         return t.get("admin_level") == "2" or "ISO3166-2" in t
-    return t.get("type") == "route" and (t.get("route") in ROUTE_TYPES
-                                         or t.get("route") in CYCLE_TYPES and t.get("state") != "proposed")
+    return is_route(t)
+
+
+def super_children(t, members):
+    """Child relation ids of a hiking superroute (type=superroute, type=route_master with route_master=hiking/foot, or
+    a hiking/foot route whose members are relations only), else None. members: [(type, ref)]."""
+    kind = t.get("type")
+    rels = [ref for typ, ref in members if typ == "r"]
+    if not rels or not (kind == "superroute" and t.get("route", "hiking") in ROUTE_TYPES
+                        or kind == "route_master" and t.get("route_master") in ROUTE_TYPES
+                        or kind == "route" and t.get("route") in ROUTE_TYPES and all(typ == "r" for typ, _ in members)):
+        return None
+    return rels
 
 
 def prefilter(pbf, out_pbf):
     """Copies the wanted objects plus the ways/nodes they reference into out_pbf (keeps the node index small for
     large countries) and returns the route relations by output file prefix:
-    {"route": hiking/foot, "cycling": bicycle/mtb}, each {id: (props, [way ids in member order])}, and the bike lanes
-    {way id: bike_lanes()}."""
-    routes, lanes = {"route": {}, "cycling": {}}, {}
+    {"route": hiking/foot, "cycling": bicycle/mtb}, each {id: (props, [way ids in member order])}, the bike lanes
+    {way id: bike_lanes()} and the search objects found while reading: {"nodes": [search_row()] (nodes carry their own
+    coordinates, so they are not copied), "routes": {hiking route id: (shown, alt, wikidata)}, "supers": {"r<id>":
+    {name, alt, ref, net, wd, children}}} (superroutes are not wanted features: nothing new in out_pbf)."""
+    routes, lanes, found = {"route": {}, "cycling": {}}, {}, {"nodes": [], "routes": {}, "supers": {}}
     with osmium.BackReferenceWriter(str(out_pbf), ref_src=str(pbf), overwrite=True) as w:
-        for o in osmium.FileProcessor(str(pbf), osmium.osm.WAY | osmium.osm.RELATION) \
-                .with_filter(osmium.filter.KeyFilter("boundary", "leisure", "route", *CYCLEWAY_KEYS)):
-            sides = bike_lanes(o.tags) if o.type_str() == "w" else {}
+        for o in osmium.FileProcessor(str(pbf), osmium.osm.NODE | osmium.osm.WAY | osmium.osm.RELATION) \
+                .with_filter(osmium.filter.KeyFilter("boundary", "leisure", "route", *CYCLEWAY_KEYS, *SEARCH_KEYS)):
+            t, typ = o.tags, o.type_str()
+            members = [(m.type, m.ref) for m in o.members] if typ == "r" else []
+            if typ == "n":
+                kind = search_kind(t, "n")
+                if kind is not None and o.location.valid():
+                    found["nodes"].append(search_row(f"n{o.id}", kind, t, o.location.lon, o.location.lat))
+                continue
+            if typ == "r" and t.get("type") in ("route", "superroute", "route_master"):
+                children = super_children(t, members)
+                if children and (t.get("name") or t.get("ref")):
+                    shown, alt = search_names(t)
+                    found["supers"][f"r{o.id}"] = {"name": shown, "alt": alt, "ref": t.get("ref"),
+                                                   "net": t.get("network") if t.get("network") in NETWORKS else None,
+                                                   "wd": 1 if t.get("wikidata") else 0, "children": [f"r{c}" for c in children]}
+            sides = bike_lanes(t) if typ == "w" else {}
             if sides:
                 lanes[o.id] = sides
             if sides or wanted(o):
                 w.add(o)
-                if o.type_str() == "r" and o.tags.get("type") == "route":  # some lane roads carry type=route too
-                    kind = "cycling" if o.tags.get("route") in CYCLE_TYPES else "route"
-                    routes[kind][o.id] = (route_props(o.id, o.tags), [m.ref for m in o.members if m.type == "w"])
-    return routes, lanes
+                if typ == "r" and is_route(t):  # not lane roads with type=route (ways) nor search areas
+                    kind = "cycling" if t.get("route") in CYCLE_TYPES else "route"
+                    routes[kind][o.id] = (route_props(o.id, t), [ref for mt, ref in members if mt == "w"])
+                    if kind == "route":
+                        found["routes"][o.id] = (*search_names(t), 1 if t.get("wikidata") else 0)
+    return routes, lanes, found
 
 
 def way_directions(way_ids, lines):
@@ -213,6 +319,8 @@ class Collector(osmium.SimpleHandler):
         self.admin = []        # (admin_level, iso3166_2, name, geom)
         self.line_ways = line_ways
         self.ways = {}         # way id -> LineString, only member ways of routes and roads with bike lanes
+        self.search = []       # search_row() of named search areas (castle, lake, museum …): point + bbox
+        self.area_names = {}   # protected area osm_id -> search_names() (the search rows are built in main())
 
     def way(self, w):
         if w.id in self.line_ways:
@@ -223,7 +331,7 @@ class Collector(osmium.SimpleHandler):
     def area(self, a):
         t = a.tags
         try:
-            g = None
+            g, protected = None, False
             boundary = t.get("boundary")
             if boundary in ("protected_area", "national_park") or t.get("leisure") == "nature_reserve":
                 cat = category(t)
@@ -232,6 +340,8 @@ class Collector(osmium.SimpleHandler):
                     osm_id = ("w" if a.from_way() else "r") + str(a.orig_id())
                     props = names(t, {"category": cat, "osm_id": osm_id})
                     self.areas.append((osm_id, cat, props, g))
+                    self.area_names[osm_id] = (search_names(t), 1 if t.get("wikidata") else 0)
+                    protected = True
             if boundary == "administrative" and not a.from_way():
                 level = t.get("admin_level")
                 if level == "2" and (t.get("ISO3166-1") == self.iso or t.get("ISO3166-1:alpha2") == self.iso):
@@ -241,6 +351,12 @@ class Collector(osmium.SimpleHandler):
                 if level and level.isdigit() and int(level) > 2 and re.fullmatch(self.iso + r"-[A-Z0-9]{1,3}", code):
                     g = g or wkb.loads(self.wkb.create_multipolygon(a), hex=True)
                     self.admin.append((int(level), code, t.get("name", code), g))
+            kind = search_kind(t, "a") if not protected else None  # a protected area is found as one (kind 10)
+            if kind is not None:  # last: a broken geometry here skips only the search row
+                g = g or wkb.loads(self.wkb.create_multipolygon(a), hex=True)
+                p = None if g.is_empty else g.representative_point()
+                if p is not None:
+                    self.search.append(search_row(("w" if a.from_way() else "r") + str(a.orig_id()), kind, t, p.x, p.y, g.bounds))
         except Exception as e:  # broken multipolygons are skipped and counted
             print(f"skip area {a.orig_id()}: {e}", file=sys.stderr)
 
@@ -323,6 +439,62 @@ def write_lanes(out, iso, lanes, lines):
     assert kinds or not lanes, "bike lanes found but no geometry built"
 
 
+def write_search(out, iso, found, h, hiking, km2s, subs):
+    """<iso>-search.jsonl and <iso>-search-supers.json (vault "70 - Design/71 - Search" §3.1). Rows: search nodes and
+    areas, named protected areas (kind 10, km2s = their area in records order) and every hiking route with ways
+    (kind 20, point = middle of its longest joined part). The country test runs here, after the whole file is read:
+    pyosmium delivers the country and subdivision polygons as areas, after the nodes. Points outside the country are
+    dropped (each object lands in one country file); sub = the first subdivision (sorted by code) the point touches."""
+    rows = found["nodes"] + h.search
+    for (osm_id, cat, props, g), km2 in zip(h.areas, km2s):
+        if props.get("name"):
+            (shown, alt), wd = h.area_names[osm_id]
+            try:
+                p = g.representative_point()
+            except shapely.errors.GEOSException:  # invalid polygon (stats use make_valid too)
+                p = shapely.make_valid(g).representative_point()
+            rows.append(search_row(osm_id, PROTECTED_KIND, {}, p.x, p.y, g.bounds,
+                                   {"cat": cat, "cover": cover_box(g), "km2": km2, **({"wd": 1} if wd else {})}))
+            rows[-1].update(name=shown, alt=alt)
+    for rid, (props, way_ids) in hiking.items():
+        lines = [h.ways[w] for w in dict.fromkeys(way_ids) if w in h.ways]
+        if not lines:
+            continue  # super-routes and routes outside the extract
+        multi = shapely.MultiLineString(lines)
+        mid = max(shapely.get_parts(shapely.line_merge(multi)), key=lambda p: p.length).interpolate(0.5, normalized=True)
+        km = GEOD.geometry_length(multi) / 1000
+        shown, alt, wd = found["routes"][rid]
+        x = {"ref": props.get("ref"), "net": props.get("network"), "km": round(props.get("distance", km), 1),
+             "len": round(km, 3), "wd": wd}
+        rows.append(search_row(f"r{rid}", ROUTE_KIND, {}, mid.x, mid.y, multi.bounds, {k: v for k, v in x.items() if v}))
+        rows[-1].update(name=shown, alt=alt)
+    country = shapely.make_valid(h.country)
+    shapely.prepare(country)
+    pts = shapely.points([(r["lon"], r["lat"]) for r in rows]) if rows else np.empty(0, dtype=object)
+    inside = shapely.intersects(country, pts)
+    sub_of = {}
+    units = sorted(subs)
+    if units and rows:
+        for i, j in sorted(zip(*shapely.STRtree([shapely.make_valid(g) for _, _, g in units]).query(pts, predicate="intersects"))):
+            sub_of.setdefault(int(i), units[j][0])
+    kept = sorted((dict(r, sub=sub_of.get(i)) for i, r in enumerate(rows) if inside[i]), key=lambda r: (r["kind"], r["osm"]))
+    with open(out / f"{iso}-search.jsonl", "w", encoding="utf-8") as f:
+        for r in kept:
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+    with open(out / f"{iso}-search-supers.json", "w", encoding="utf-8") as f:
+        json.dump(dict(sorted(found["supers"].items())), f, ensure_ascii=False)
+    by_kind = {}
+    for r in kept:
+        by_kind[r["kind"]] = by_kind.get(r["kind"], 0) + 1
+    print(f"{iso} search: {len(kept)} rows ({len(rows) - len(kept)} outside the country dropped, "
+          f"{sum(1 for r in kept if r['sub'] is None)} without subdivision), {len(found['supers'])} superroutes, "
+          f"by kind {dict(sorted(by_kind.items()))}", file=sys.stderr)
+    # Checks: known kinds only, finite coordinates, something found when the extract has protected areas
+    assert set(by_kind) <= {k for _, _, k, _ in SEARCH_TAGS} | {PROTECTED_KIND, ROUTE_KIND}, by_kind
+    assert all(math.isfinite(r["lon"]) and math.isfinite(r["lat"]) for r in kept)
+    assert kept or not rows, "search objects found but none inside the country"
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--pbf", required=True)
@@ -333,7 +505,7 @@ def main():
     out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
 
     filtered = out / f"{args.iso}-filtered.osm.pbf"
-    routes, lanes = prefilter(args.pbf, filtered)
+    routes, lanes, found = prefilter(args.pbf, filtered)
     h = Collector(args.iso, frozenset(w for rs in routes.values() for _, ways in rs.values() for w in ways) | lanes.keys())
     h.apply_file(str(filtered), locations=True, idx="flex_mem")
     filtered.unlink()
@@ -386,6 +558,8 @@ def main():
     with open(out / f"{args.iso}-regions.json", "w", encoding="utf-8") as f:
         json.dump(regions, f, ensure_ascii=False)
     print(f"{args.iso}: {len(regions)} regions, country cover {len(cover_tiles(regions[0]['cover']))} z10 tiles", file=sys.stderr)
+
+    write_search(out, args.iso, found, h, routes["route"], [r["area_km2"] for r in records], subs)
     print(json.dumps({k: stats[k] for k in ("protected_area_km2", "land_area_km2", "protected_ratio", "area_count")}), file=sys.stderr)
     if sys.platform != "win32":  # peak memory for the runner limits (G5); ru_maxrss is KiB on Linux
         import resource

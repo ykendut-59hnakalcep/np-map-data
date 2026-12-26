@@ -2,8 +2,10 @@
 import sys
 nodes, ways, rels = [], [], []
 nid = [0]
-def node(lon, lat):
-    nid[0] += 1; nodes.append(f'<node id="{nid[0]}" version="1" lat="{lat}" lon="{lon}"/>'); return nid[0]
+def node(lon, lat, tags=None):
+    nid[0] += 1
+    t = "".join(f'<tag k="{k}" v="{v}"/>' for k, v in (tags or {}).items())
+    nodes.append(f'<node id="{nid[0]}" version="1" lat="{lat}" lon="{lon}">{t}</node>'); return nid[0]
 def ring(x0, y0, x1, y1):
     ids = [node(x0, y0), node(x1, y0), node(x1, y1), node(x0, y1)]
     return ids + [ids[0]]
@@ -21,7 +23,8 @@ def rel(outer_way, tags):
 rel(way(ring(19, 47, 21, 48)), {"boundary": "administrative", "admin_level": "2", "ISO3166-1": "HU", "name": "Testland"})
 rel(way(ring(19, 47, 20, 48)), {"boundary": "administrative", "admin_level": "6", "ISO3166-2": "HU-AA", "name": "West"})
 rel(way(ring(20, 47, 21, 48)), {"boundary": "administrative", "admin_level": "6", "ISO3166-2": "HU-BB", "name": "East"})
-way(ring(19.2, 47.2, 19.6, 47.6), {"boundary": "national_park", "protect_class": "2", "name": "Park A", "name:hu": "A park"})
+way(ring(19.2, 47.2, 19.6, 47.6), {"boundary": "national_park", "protect_class": "2", "name": "Park A", "name:hu": "A park",
+                                   "official_name": "Park A Nemzeti Park"})
 rel(way(ring(19.4, 47.4, 20.4, 47.8)), {"boundary": "protected_area", "protect_class": "5", "name": "Landscape B"})
 way(ring(20.5, 47.1, 20.7, 47.3), {"boundary": "protected_area", "protect_class": "22", "name": "Cultural C (excluded)"})
 way(ring(20.6, 47.6, 20.8, 47.8), {"leisure": "nature_reserve", "name": "Reserve D"})
@@ -38,7 +41,8 @@ r_e = route([("w", wa), ("w", wb), ("w", wa)], {"route": "hiking", "network": "r
                                                "name": "Trail E", "name:hu": "E túra", "ref": "K", "distance": "12,5 km"})
 route([("w", wb)], {"route": "foot", "network": "lwn", "osmc:symbol": "Grey:white:grey_dot", "distance": "800 m"})
 route([("w", wa)], {"route": "bicycle", "network": "lcn", "name": "Cycle A"})                                           # r7, cycling file
-route([("r", r_e)], {"route": "hiking", "network": "iwn", "osmc:symbol": "red:white:red_bar", "name": "Super (no ways)"})
+route([("r", r_e)], {"route": "hiking", "network": "iwn", "osmc:symbol": "red:white:red_bar", "name": "Super (no ways)",
+                     "ref": "OKT"})  # r8: superroute of r5 for the search (kind 20 row, ref in tier 0)
 route([("w", wa)], {"route": "hiking", "network": "nwn", "osmc:symbol": "violet:white", "name": "Odd colour"})
 # Colour fallbacks and side-by-side slots: wc and wd carry the same three routes and meet at mid2; wd runs against wc.
 # The reference route r10 (lowest id) runs wd then wc, east to west, so the joined line must run east to west too.
@@ -76,5 +80,19 @@ for i, t in enumerate([
     {"highway": "cycleway", "cycleway": "lane"},                                                       # no road: none
 ]):
     way([node(19.15 + i / 10, 47.3), node(19.2 + i / 10, 47.3)], t)
+# Offline search (build_region.search_kind, scripts/search_index.py; checked by tests/check_fixture.py)
+node(20.2, 47.2, {"place": "village", "name": "Szentgyörgy", "population": "1 234", "wikidata": "Q1"})       # HU-BB
+node(19.8, 47.8, {"natural": "peak", "name": "Matra Peak", "name:hu": "Kékes", "ele": "1014 m"})               # tier 0 by name:hu
+node(20.1, 47.3, {"tourism": "alpine_hut", "name": "Hut F", "alt_name": "Mátraháza menedékház; Other Hut"})  # tier 1 by alt_name
+way(ring(20.4, 47.4, 20.45, 47.45), {"historic": "castle", "name": "Castle G"})                                 # area
+node(20.425, 47.425, {"historic": "castle", "name": "Castle G"})  # beside its area: search_index.py drops the node
+node(19.9, 47.9, {"natural": "peak", "ele": "900"})                                                           # unnamed: left out
+node(20.3, 47.7, {"place": "locality", "name": "Field H"})                                                    # not a search kind
+node(20.5, 47.9, {"amenity": "shelter", "shelter_type": "public_transport", "name": "Bus stop"})              # excluded shelter
+node(21.5, 47.5, {"place": "village", "name": "Outside"})                                                     # outside the country
+# route_master r24 of r10 and of itself (cycle guard): one kind-20 row with r10's bbox
+rid[0] += 1
+rels.append(f'<relation id="{rid[0]}" version="1"><member type="r" ref="10" role=""/><member type="r" ref="{rid[0]}" role=""/>'
+            '<tag k="type" v="route_master"/><tag k="route_master" v="hiking"/><tag k="name" v="Master H"/></relation>')
 with open(sys.argv[1], "w", encoding="utf-8") as f:
     f.write('<?xml version="1.0" encoding="UTF-8"?><osm version="0.6">' + "".join(nodes + ways + rels) + "</osm>")

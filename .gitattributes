@@ -1,0 +1,2 @@
+# Byte-identical copy in np-map (SHA-256 asserted in both repos): never convert line endings
+tests/fold_vectors.tsv -text

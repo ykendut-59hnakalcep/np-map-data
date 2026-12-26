@@ -1,0 +1,35 @@
+# Name folding test vectors (vault "70 - Design/71 - Search" §4.4). Byte-identical copy in np-map
+# app/src/test/resources/fold_vectors.tsv; both tests assert every row and FOLD_VECTORS_SHA256 of this file.
+# UTF-8, LF, input<TAB>expected, # = comment. Unicode 10 characters only (API 28).
+Łódź	lodz
+Đurđevac	durdevac
+Großer Arber	grosser arber
+GROẞER ARBER	grosser arber
+Kékes-tető	kekes teto
+Őrség	orseg
+Bükk	bukk
+Śnieżka	sniezka
+Snežka	snezka
+Vârful Moldoveanu	varful moldoveanu
+Țara Hațegului	tara hategului
+Ţara Haţegului	tara hategului
+Øresund	oresund
+Æbeltoft	aebeltoft
+Œuvre	oeuvre
+İstanbul	istanbul
+Kırklareli	kirklareli
+Þingvellir	thingvellir
+Ħamrun	hamrun
+Όλυμπος	ολυμποσ
+ΟΛΥΜΠΟΣ	ολυμποσ
+Київ	киів
+ﬁlm	film
+ＡＢＣ 12	abc 12
+K²	k2
+Hütte ½	hutte 1 2
+Ⅻ	xii
+Mátra (1014)	matra 1014
+St. Pölten	st polten
+l'Aquila	l aquila
+Szent  István-hegy	szent istvan hegy
+ 	
