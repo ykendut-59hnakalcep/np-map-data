@@ -2,7 +2,8 @@
 
 usage: python scripts/check_rd5.py <segments-dir> <lookups.dat> <bef-dir> <expected rd5 names, comma-separated, "" = none>
            [<route.gpx> <min ascent m>]...
-       python scripts/check_rd5.py --stubs <segments-dir> <bef-dir>   (prints the rd5 names without a .bef, see stubs())
+       python scripts/check_rd5.py --stubs <segments-dir> <bef-dir> [<expected rd5 names, comma-separated>]
+           (prints the rd5 names that are not released, see stubs())
 An rd5 file must have 1" elevation (type 1) when it is expected or when a .bef raster exists for its 5-degree square.
 Exits non-zero when a check fails.
 """
@@ -47,10 +48,13 @@ def bef_name(rd5_name):
     return f"srtm_{x}_{y}.bef"
 
 
-def stubs(names, bef_names):
-    """rd5 names without a .bef raster for their 5-degree square: outside the DEM tiles of the extracts' bboxes, so only
-    ferry and buffer fragments (elevation type 3). scripts/build_rd5.sh moves them out: never published, the app gets 404."""
-    return sorted(n for n in names if bef_name(n) not in bef_names)
+def stubs(names, bef_names, expected=()):
+    """rd5 names without a .bef raster for their 5-degree square (outside the DEM tiles of the extracts' bboxes, elevation
+    type 3) and, when an expected list is given, every name not in it: a square inside a country's bbox but without its
+    land (E5_N55-E20_N55: Germany's bbox reaches 55 N, only Danish/Swedish ferry and buffer pieces) has a .bef, so only
+    the list catches it. All are ferry and buffer fragments; scripts/build_rd5.sh moves them out: never published, the
+    app gets 404. An empty list = .bef rule only (dry runs of other country sets)."""
+    return sorted(n for n in names if bef_name(n) not in bef_names or (expected and n not in expected))
 
 
 def route_stats(gpx_text):
@@ -67,12 +71,18 @@ assert bef_name("E15_N45.rd5") == "srtm_40_03.bef" and bef_name("E20_N45.rd5") =
 assert bef_name("E5_N50.rd5") == "srtm_38_02.bef" and bef_name("E15_N35.rd5") == "srtm_40_05.bef"
 assert bef_name("W5_N60.rd5") == "srtm_36_00.bef"
 assert stubs(["E15_N45.rd5", "E15_N35.rd5", "E40_N40.rd5"], {"srtm_40_03.bef"}) == ["E15_N35.rd5", "E40_N40.rd5"]
+# E15_N55 has a .bef (as with Germany's bbox), so only the list makes it a stub; an expected name without a .bef still
+# goes (check_rd5 main then fails on it as missing)
+assert stubs(["E15_N50.rd5", "E15_N55.rd5"], {"srtm_40_02.bef", "srtm_40_01.bef"}) == []
+assert stubs(["E15_N50.rd5", "E15_N55.rd5", "E15_N35.rd5"], {"srtm_40_02.bef", "srtm_40_01.bef"},
+             {"E15_N50.rd5", "E15_N35.rd5"}) == ["E15_N35.rd5", "E15_N55.rd5"]
 assert route_stats('<!-- track-length = 100 filtered ascend = 5 plain-ascend = 3 cost=1 -->'
                    '<trkpt lon="1" lat="2"><ele>10.5</ele></trkpt><trkpt lon="1" lat="3"></trkpt>') == (100, 5, 2, [10.5])
 
-if __name__ == "__main__" and sys.argv[1:2] == ["--stubs"]:  # check_rd5.py --stubs <segments-dir> <bef-dir>: one name per line
+if __name__ == "__main__" and sys.argv[1:2] == ["--stubs"]:  # check_rd5.py --stubs <segments> <bef> [<expected>]: one name per line
     seg_dir, bef_dir = Path(sys.argv[2]), Path(sys.argv[3])
-    for name in stubs([f.name for f in seg_dir.glob("*.rd5")], {f.name for f in bef_dir.glob("*.bef")}):
+    expected = set(filter(None, (sys.argv[4] if len(sys.argv) > 4 else "").split(",")))
+    for name in stubs([f.name for f in seg_dir.glob("*.rd5")], {f.name for f in bef_dir.glob("*.bef")}, expected):
         print(name)  # nothing at all when there is no stub: an empty line would make build_rd5.sh move segments/ itself
 elif __name__ == "__main__":
     seg_dir, lookups, bef_dir, expected, routes = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3]), sys.argv[4], sys.argv[5:]
