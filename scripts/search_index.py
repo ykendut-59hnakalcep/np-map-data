@@ -223,12 +223,18 @@ def write(path, iso, build, rows):
         con.executemany("INSERT INTO keys_fts(docid, key) VALUES (?, ?)", [(i, k) for i, (_, k) in enumerate(key_rows, 1)])
         con.execute("INSERT INTO keys_fts(keys_fts) VALUES('optimize')")
     con.execute("VACUUM")
-    # Checks: integrity, counts, the first key is found through the index, schema version
-    assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok", raw
+    # Checks: integrity, counts, sampled keys are found through the index, schema version.
+    # SQLite >= 3.44 also runs the FTS check in integrity_check; a contentless FTS4 table has no content to check
+    # against, so messages about keys_fts are printed but not fatal; the index is checked by the lookups below.
+    problems = [m for m, in con.execute("PRAGMA integrity_check") if m != "ok"]
+    if problems:
+        print(f"{raw}: integrity_check {problems[:5]}", file=sys.stderr)
+    assert all("keys_fts" in m for m in problems), problems
     assert con.execute("SELECT count(*) FROM places").fetchone()[0] == len(places) > 0, (iso, len(places))
     assert con.execute("SELECT count(*) FROM keys").fetchone()[0] == len(key_rows) >= len(places), iso
-    first = key_rows[0][1]
-    assert 1 in {d for d, in con.execute("SELECT docid FROM keys_fts WHERE keys_fts MATCH ?", (f'"{first}"',))}, (iso, first)
+    for docid in range(1, len(key_rows) + 1, max(1, len(key_rows) // 1000)):
+        k = key_rows[docid - 1][1]
+        assert docid in {d for d, in con.execute("SELECT docid FROM keys_fts WHERE keys_fts MATCH ?", (f'"{k}"',))}, (iso, k)
     assert con.execute("PRAGMA user_version").fetchone()[0] == SCHEMA
     con.close()
     with open(raw, "rb") as fi, open(path, "wb") as fo, gzip.GzipFile(filename="", mode="wb", compresslevel=9, fileobj=fo, mtime=0) as g:
