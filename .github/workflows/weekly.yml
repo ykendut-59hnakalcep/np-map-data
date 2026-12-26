@@ -13,6 +13,10 @@ on:
         description: "Dry run only: also build tippecanoe variants of the routes file and print their tile sizes (scripts/route_variants.sh)"
         type: boolean
         default: false
+      snapshot:
+        description: "Geofabrik snapshot date YYMMDD to build from (empty = newest date every country has). Use an older date when the newest OSM data is broken (2026-12-26: Slovakia border)"
+        type: string
+        default: ""
 
 permissions:
   contents: write          # create releases and commit manifest.json
@@ -62,6 +66,8 @@ jobs:
           echo "TAG=data-$BUILD" >> "$GITHUB_ENV"
 
       - name: Build regions
+        env:
+          SNAPSHOT: ${{ inputs.snapshot }}
         run: |
           mkdir -p work pbf
           python - <<'PY' > regions.txt
@@ -73,7 +79,12 @@ jobs:
           # (<name>-YYMMDD.osm.pbf, kept for several days). Fetching that fixed file means a resumed download (-C -) can
           # never splice two versions, and every country is from the same day (owner 2026-12-25).
           # The date is the newest one every country has (scripts/geofabrik_snapshot.sh; 2026-12-26 the first country was a day ahead).
-          DATE=$(scripts/geofabrik_snapshot.sh regions.txt)
+          if [ -n "${SNAPSHOT:-}" ]; then
+            [[ "$SNAPSHOT" =~ ^[0-9]{6}$ ]] || { echo "snapshot must be YYMMDD" >&2; exit 1; }
+            DATE=$SNAPSHOT
+          else
+            DATE=$(scripts/geofabrik_snapshot.sh regions.txt)
+          fi
           echo "Geofabrik snapshot $DATE"
           while read -r ISO PATH_ LEVEL; do
             echo "::group::$ISO"
