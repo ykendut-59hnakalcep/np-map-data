@@ -73,13 +73,6 @@ jobs:
       - name: Build rd5
         run: |
           mkdir -p work
-          # shellcheck disable=SC2046
-          DELETE_EXTRACTS=1 GDAL="docker run --rm -u $(id -u):$(id -g) -v $PWD/work:$PWD/work $GDAL_IMAGE" \
-            bash scripts/build_rd5.sh ~/brouter work $(awk '{print "pbf/" $1 ".osm.pbf"}' rd5-regions.txt)
-          ls -l work/bef work/tmp/segments
-
-      - name: Check rd5 and test routes
-        run: |
           CONFIG=$(python -c 'import json; c = json.load(open("config/regions.json"))
           print(",".join(r["iso"] for r in c["regions"]), ",".join(c["rd5_expected"]))')
           read -r ALL EXPECTED_ALL <<< "$CONFIG"
@@ -88,6 +81,14 @@ jobs:
             HU) EXPECTED=$EXPECTED_HU ;;
             *) EXPECTED="" ;;
           esac
+          echo "EXPECTED=$EXPECTED" >> "$GITHUB_ENV"   # also for the check step
+          # shellcheck disable=SC2046
+          RD5_EXPECTED=$EXPECTED DELETE_EXTRACTS=1 GDAL="docker run --rm -u $(id -u):$(id -g) -v $PWD/work:$PWD/work $GDAL_IMAGE" \
+            bash scripts/build_rd5.sh ~/brouter work $(awk '{print "pbf/" $1 ".osm.pbf"}' rd5-regions.txt)
+          ls -l work/bef work/tmp/segments
+
+      - name: Check rd5 and test routes
+        run: |
           bash scripts/check_rd5_routes.sh ~/brouter work "$COUNTRIES" "$EXPECTED"
 
       - name: Job summary

@@ -134,6 +134,9 @@ jobs:
 
       - name: Build rd5
         run: |
+          # RD5_EXPECTED: squares outside rd5_expected are stubs (not released), so the release holds exactly that list
+          RD5_EXPECTED=$(python -c 'import json; print(",".join(json.load(open("config/regions.json"))["rd5_expected"]))')
+          export RD5_EXPECTED
           # shellcheck disable=SC2046
           DELETE_EXTRACTS=1 GDAL="docker run --rm -u $(id -u):$(id -g) -v $PWD/rd5:$PWD/rd5 $GDAL_IMAGE" \
             bash scripts/build_rd5.sh ~/brouter rd5 $(awk '{print "pbf/" $1 ".osm.pbf"}' regions.txt)

@@ -71,5 +71,15 @@ jobs:
           python scripts/publish.py --work work --build test --repo "${{ github.repository }}" --tag data-test --rd5 work/rd5
           python tests/check_fixture.py work
 
+      - name: rd5 stub list (check_rd5.py --stubs as build_rd5.sh calls it)
+        # E15_N55 has a .bef (as in Germany's bbox) but is not expected: a stub only with RD5_EXPECTED; E15_N35 has none
+        run: |
+          mkdir -p work/stubs/seg work/stubs/bef
+          for n in E15_N50 E15_N55 E15_N35; do python tests/make_rd5.py "work/stubs/seg/$n.rd5"; done
+          touch work/stubs/bef/srtm_40_02.bef work/stubs/bef/srtm_40_01.bef
+          test "$(python scripts/check_rd5.py --stubs work/stubs/seg work/stubs/bef E15_N50.rd5,E15_N35.rd5 | tr '\n' ' ')" = "E15_N35.rd5 E15_N55.rd5 "
+          test "$(python scripts/check_rd5.py --stubs work/stubs/seg work/stubs/bef "" | tr '\n' ' ')" = "E15_N35.rd5 "
+          test "$(python scripts/check_rd5.py --stubs work/stubs/seg work/stubs/bef | tr '\n' ' ')" = "E15_N35.rd5 "
+
       - name: Route tile variants (weekly.yml route_variants; checks the script on the fixture)
         run: bash scripts/route_variants.sh work/all.routes.geojsonseq work/variants
