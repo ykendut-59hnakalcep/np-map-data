@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "build": "20261225-24",
-  "tag": "data-20261225-24",
-  "created": "2026-12-25T04:23:41Z",
+  "build": "20261226-30",
+  "tag": "data-20261226-30",
+  "created": "2026-12-26T15:44:13Z",
   "regions": [
     "AT",
     "CZ",
@@ -16,44 +16,48 @@
   ],
   "files": {
     "protected_areas": {
-      "name": "protected-areas-20261225-24.pmtiles",
-      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261225-24/protected-areas-20261225-24.pmtiles",
+      "name": "protected-areas-20261226-30.pmtiles",
+      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261226-30/protected-areas-20261226-30.pmtiles",
       "bytes": 25426478,
-      "sha256": "757b87f60dc225ef623283e677d72f521a50a90e4d19a4418812037ede6dc715",
+      "sha256": "b164105e8d3822d1d57e42ef26bee6a4fd600ec8425067b74599968c8e6e4622",
       "source_layer": "protected_areas"
     },
     "stats": {
-      "name": "stats-20261225-24.json",
-      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261225-24/stats-20261225-24.json",
+      "name": "stats-20261226-30.json",
+      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261226-30/stats-20261226-30.json",
       "bytes": 245228,
-      "sha256": "3eba611c523390fa3c22a23edd1d8302fc591371ab79ad98e9e30e7778608495"
+      "sha256": "6bc5e557c1d794e64ba623d5d24f9eeec4fd238cbf698ecf2a3780b008b3ad68"
     },
     "routes": {
-      "name": "routes-20261225-24.pmtiles",
-      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261225-24/routes-20261225-24.pmtiles",
+      "name": "routes-20261226-30.pmtiles",
+      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261226-30/routes-20261226-30.pmtiles",
       "bytes": 143989577,
-      "sha256": "b1e25f4e26d2c249f1595e0336e5f31854bbd00bce8122db594bbeb62cf1f384",
+      "sha256": "518bee7c76e0059d6a6f8eb71bd62b81ea89d180d1986d97c8880377229c4937",
       "source_layer": "routes"
     },
     "cycling": {
-      "name": "cycling-20261225-24.pmtiles",
-      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261225-24/cycling-20261225-24.pmtiles",
+      "name": "cycling-20261226-30.pmtiles",
+      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261226-30/cycling-20261226-30.pmtiles",
       "bytes": 112870375,
-      "sha256": "f422264f1439587003d9584968edfa4440ca97235c477ebec72a5864ebbc717c",
+      "sha256": "ed154e9ed26f21ea23e9640dd3b0e940ccc8ee10fd858f22e48940f1f2410621",
       "source_layer": "cycling"
     },
     "bike_lanes": {
-      "name": "bike-lanes-20261225-24.pmtiles",
-      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261225-24/bike-lanes-20261225-24.pmtiles",
-      "bytes": 8278443,
-      "sha256": "f7dd9365972f23387e70d1842370be93bd67f0e05fe20fbebc696be7f26c263f",
+      "name": "bike-lanes-20261226-30.pmtiles",
+      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261226-30/bike-lanes-20261226-30.pmtiles",
+      "bytes": 8278444,
+      "sha256": "98f4013d15cce49cfd515329e0f4097031e45a24583d15b87880eb9feca7966e",
       "source_layer": "bike_lanes"
     },
     "regions": {
-      "name": "regions-20261225-24.json",
-      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261225-24/regions-20261225-24.json",
+      "name": "regions-20261226-30.json",
+      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261226-30/regions-20261226-30.json",
       "bytes": 99368,
-      "sha256": "ac547422254dc6853a7a29a6d14bc81d24e04719b31381ec17288eb3f125628e"
+      "sha256": "bc4c84e545fadef56753dc642d8c200342be72885be5744132f03edce1969e68"
+    },
+    "routing": {
+      "base_url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261226-30/",
+      "lookup_version": 11
     }
   },
   "services": {
