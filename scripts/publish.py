@@ -3,7 +3,8 @@
 Usage: publish.py --work DIR --build BUILD --repo OWNER/NAME --tag TAG [--previous manifest.json] [--rd5 DIR]
 --rd5: BRouter rd5 files to release under their own names (E15_N45.rd5); adds files.routing (base URL, lookup version).
 Expects in DIR: <ISO>-stats.json and <ISO>-regions.json files, protected-areas-<BUILD>.pmtiles, routes-<BUILD>.pmtiles,
-cycling-<BUILD>.pmtiles and bike-lanes-<BUILD>.pmtiles (made by tippecanoe).
+cycling-<BUILD>.pmtiles and bike-lanes-<BUILD>.pmtiles (made by tippecanoe), search-<ISO>-<BUILD>.sqlite.gz for every
+country of the stats (search_index.py; files.search).
 Writes in DIR: stats-<BUILD>.json, regions-<BUILD>.json, manifest.json.
 Asset URLs are versioned and never reused (vault decision "2026-12-08 PMTiles hosting with versioned URLs").
 """
@@ -12,6 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from check_rd5 import read_rd5  # standard library only, as this module (services.yml imports it)
+from search_index import SCHEMA as SEARCH_SCHEMA  # standard library only too
 
 NE_URL = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_countries.geojson"
 SCHEMA_VERSION = 1
@@ -152,12 +154,15 @@ def main():
     write_regions(a.work, a.build, isos, regions_name)
 
     base = f"https://github.com/{a.repo}/releases/download/{a.tag}/"
-    files = {}
-    for key, name in (("protected_areas", f"protected-areas-{a.build}.pmtiles"), ("stats", stats_name),
-                      ("routes", f"routes-{a.build}.pmtiles"), ("cycling", f"cycling-{a.build}.pmtiles"),
-                      ("bike_lanes", f"bike-lanes-{a.build}.pmtiles"), ("regions", regions_name)):
+
+    def asset(name):
         path = os.path.join(a.work, name)
-        files[key] = {"name": name, "url": base + name, "bytes": os.path.getsize(path), "sha256": sha256(path)}
+        return {"name": name, "url": base + name, "bytes": os.path.getsize(path), "sha256": sha256(path)}
+
+    files = {key: asset(name) for key, name in (
+        ("protected_areas", f"protected-areas-{a.build}.pmtiles"), ("stats", stats_name),
+        ("routes", f"routes-{a.build}.pmtiles"), ("cycling", f"cycling-{a.build}.pmtiles"),
+        ("bike_lanes", f"bike-lanes-{a.build}.pmtiles"), ("regions", regions_name))}
     files["protected_areas"]["source_layer"] = "protected_areas"
     # routes, cycling, bike_lanes and regions: additive in schema_version 1, older apps ignore unknown keys; source layer =
     # manifest key (regions is JSON, no source layer)
@@ -166,6 +171,9 @@ def main():
     files["bike_lanes"]["source_layer"] = "bike_lanes"
     if a.rd5:  # additive too (app 0.25.0+); no url/bytes: one entry for many files
         files["routing"] = routing(a.rd5, base)
+    # Offline search (vault "70 - Design/71 - Search" §3.2), additive: one file per country of the stats; a missing one
+    # fails the build. schema = the search file schema (PRAGMA user_version), not the manifest schema_version
+    files["search"] = {"schema": SEARCH_SCHEMA, "countries": {iso: asset(f"search-{iso}-{a.build}.sqlite.gz") for iso in isos}}
     manifest = {
         "schema_version": SCHEMA_VERSION,
         "build": a.build,
