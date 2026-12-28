@@ -164,7 +164,7 @@ jobs:
           # shellcheck disable=SC2046
           if python scripts/dem_tiles.py $(awk '{print "pbf/" $1 ".osm.pbf"}' regions.txt) > rd5/dem-tiles.txt \
               && bash scripts/dem_download.sh rd5/dem-tiles.txt rd5/cog; then DEM=ok; else DEM=failed; fi
-          export GDAL="docker run --rm -u $(id -u):$(id -g) -v $PWD:$PWD $GDAL_IMAGE"
+          export GDAL="docker run --rm --init -u $(id -u):$(id -g) -v $PWD:$PWD $GDAL_IMAGE"
           while read -r ISO _; do
             echo "::group::terrain $ISO"
             START=$SECONDS
