@@ -3,7 +3,8 @@ name: Monthly terrain build
 # Terrain-class rasters for off-trail shortcuts (vault decision "2026-12-28 Terrain rasters in their own monthly
 # workflow"; "Data pipeline" § Terrain raster). Landcover and obstacles change slowly, and the nine countries take
 # ~2.5 h (dry run 52266306469), too much for weekly.yml. Builds terrain-<ISO>-<BUILD>.pmtiles for every region from
-# its own Geofabrik download and the GLO-30 tiles, publishes them as release terrain-<BUILD> (never overwritten) and
+# its own Geofabrik download and the GLO-30 tiles, publishes them as release data-terrain-<BUILD> (never overwritten;
+# app 0.27.0 accepts data-* release URLs only) and
 # rewrites only files.terrain of manifest.json on main (scripts/publish.py --terrain-only). A country that fails or
 # runs out of time keeps its previous entry; weekly.yml carries files.terrain over unchanged.
 on:
@@ -63,7 +64,7 @@ jobs:
           echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"   # terrain time budget (a minute after the real start)
           BUILD="$(date -u +%Y%m%d)-${{ github.run_number }}"
           echo "BUILD=$BUILD" >> "$GITHUB_ENV"
-          echo "TAG=terrain-$BUILD" >> "$GITHUB_ENV"
+          echo "TAG=data-terrain-$BUILD" >> "$GITHUB_ENV"   # app 0.27.0 accepts terrain URLs of data-* releases only (DataManifest.TERRAIN_URL)
 
       - uses: actions/setup-python@v7.1.0
         with:

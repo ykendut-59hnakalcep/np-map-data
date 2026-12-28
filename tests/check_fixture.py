@@ -486,13 +486,13 @@ if gzs:
         with open(os.path.join(work, "previous-manifest.json"), encoding="utf-8") as f:
             old = json.load(f)["files"]["terrain"]
         assert man["files"]["terrain"] == old, man["files"]["terrain"]
-        # ... and terrain.yml's publish (--terrain-only, work/tr, build t1) changes only files.terrain: HU gets the new file,
+        # ... and terrain.yml's publish (--terrain-only, work/tr, build t1, tag data-terrain-t1) changes only files.terrain: HU gets the new file,
         # SK (no file: a failed build) keeps its old entry, XX (not a region) stays out
         with open(os.path.join(work, "tr", "manifest.json"), encoding="utf-8") as f:
             tm = json.load(f)
         te = tm["files"]["terrain"]
         path = os.path.join(work, "tr", "terrain-HU-t1.pmtiles")
-        tfolder = folder.replace(f"/{man['tag']}/", "/terrain-t1/")
+        tfolder = folder.replace(f"/{man['tag']}/", "/data-terrain-t1/")
         assert te == {"schema": 1, "tile_size": 256, "countries": {
             "HU": {"name": "terrain-HU-t1.pmtiles", "url": tfolder + "terrain-HU-t1.pmtiles",
                    "bytes": os.path.getsize(path), "sha256": sha256(path)},
