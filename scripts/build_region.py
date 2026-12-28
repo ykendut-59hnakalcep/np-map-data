@@ -586,6 +586,9 @@ def main():
     regions = json.loads((Path(__file__).parent.parent / "config" / "regions.json").read_text(encoding="utf-8"))["regions"]
     if not len(sea) and any(r["iso"] == args.iso and r["coastal"] for r in regions):
         sys.exit(f"{args.iso} is coastal but no sea was found: its land area would be wrong")
+    # A gap in the mainland coastline turns the whole country into sea; the largest real share is HR, about 36 %
+    if km2(sea_ea) > 0.5 * km2(country_ea):
+        sys.exit(f"{args.iso}: {km2(sea_ea):,.0f} of {km2(country_ea):,.0f} km2 is sea: broken coastline, its land area would be wrong")
     items_ea, records = [], []
     for osm_id, cat, props, g in h.areas:
         gea = shapely.make_valid(ea(g))
