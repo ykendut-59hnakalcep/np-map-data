@@ -6,6 +6,8 @@ Always checks <WORK>/HU-*.{json,geojsonseq,jsonl}; if present also the merged fi
 """
 import json, os, re, sys
 
+import shapely
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 from build_region import bike_lanes, distance_km, osmc_color, route_color  # noqa: E402
 
@@ -89,6 +91,17 @@ with open(os.path.join(work, "HU-stats.json"), encoding="utf-8") as f:
 assert st["area_count"] == 3, st["area_count"]
 assert near(st["by_category_km2"]["II"], 1342.8) and near(st["by_category_km2"]["V"], 3009.3), st["by_category_km2"]
 assert [s["iso3166_2"] for s in st["subdivisions"]] == ["HU-AA", "HU-BB"]
+# Land only (Q3): the fixture's sea east of 20.9 is 5 % of the country, 10 % of HU-BB, nothing of HU-AA
+from build_region import ea, km2, unit_stats  # noqa: E402
+box_km2 = [km2(ea(shapely.box(w, 47, 21, 48))) for w in (19, 20)]
+assert st["land_clip"] is True and near(st["land_area_km2"], 0.95 * box_km2[0]), st["land_area_km2"]
+assert near(st["subdivisions"][0]["land_area_km2"], box_km2[1]) and near(st["subdivisions"][1]["land_area_km2"], 0.9 * box_km2[1]), st["subdivisions"]
+# An area half at sea counts with its land half; one at sea only is counted but adds no km2
+s = unit_stats(shapely.box(0, 0, 1e4, 1e4), shapely.box(5e3, 0, 1e4, 1e4),
+               [("II", shapely.box(4e3, 0, 6e3, 1e3)), ("V", shapely.box(7e3, 0, 8e3, 1e3))],
+               [{"osm_id": "r1", "category": "II", "area_km2": 2.0}, {"osm_id": "r2", "category": "V", "area_km2": 1.0}])
+assert (s["land_area_km2"], s["protected_area_km2"], s["protected_ratio"], s["area_count"]) == (50.0, 1.0, 0.02, 2), s
+assert s["by_category_km2"] == {"II": 1.0, "V": 0.0} and [r["osm_id"] for r in s["largest"]] == ["r1", "r2"], s
 areas = read_seq("HU-features.geojsonseq")
 assert len(areas) == 3 and "Cultural C (excluded)" not in {a["properties"].get("name") for a in areas.values()}
 # cover_box (park packs): z10 tiles of the area's bounds plus one tile around, "x_first,y_first,x_last,y_last". Park A

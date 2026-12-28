@@ -16,7 +16,8 @@ Outputs (in --out):
                               route_segments.py ... cycling
   <iso>-bike-lanes.geojsonseq one line feature per road way and side with a bike lane or track: {side, kind, osm_id}
                               (bike_lanes); merged over borders by merge_features.py
-  <iso>-stats.json            country + subdivision statistics (continent added by merge step)
+  <iso>-stats.json            country + subdivision statistics (continent added by merge step); areas in km2 are land
+                              only: the sea inside the boundaries is cut off along natural=coastline (sea_polygons)
   <iso>-regions.json          [{code, name, parent, bbox, cover}] of the same country and subdivisions (regions.py);
                               publish.py adds the bytes per PMTiles file and writes regions-<build>.json
   <iso>-search.jsonl          offline search input (vault "70 - Design/71 - Search" §3.1), one row per object whose point
@@ -216,10 +217,10 @@ def is_route(t):
 
 def wanted(o):
     """Ways and relations the pipeline reads: protected areas, admin boundaries (country + ISO 3166-2 units), routes
-    (is_route), named search areas (search_kind; search nodes are read in prefilter() itself)."""
+    (is_route), the coastline, named search areas (search_kind; search nodes are read in prefilter() itself)."""
     t = o.tags
     if (t.get("boundary") in ("protected_area", "national_park") or t.get("leisure") == "nature_reserve") \
-            and category(t) is not None or search_kind(t, "a") is not None:
+            and category(t) is not None or search_kind(t, "a") is not None or t.get("natural") == "coastline":
         return True
     if o.type_str() != "r":
         return False
@@ -320,13 +321,19 @@ class Collector(osmium.SimpleHandler):
         self.line_ways = line_ways
         self.ways = {}         # way id -> LineString, only member ways of routes and roads with bike lanes
         self.search = []       # search_row() of named search areas (castle, lake, museum …): point + bbox
+        self.coast = []        # natural=coastline ways (LineString)
         self.area_names = {}   # protected area osm_id -> search_names() (the search rows are built in main())
 
     def way(self, w):
-        if w.id in self.line_ways:
+        coast = w.tags.get("natural") == "coastline"
+        if coast or w.id in self.line_ways:
             coords = [(n.lon, n.lat) for n in w.nodes if n.location.valid()]
             if len(coords) >= 2:
-                self.ways[w.id] = shapely.LineString(coords)
+                line = shapely.LineString(coords)
+                if w.id in self.line_ways:
+                    self.ways[w.id] = line
+                if coast:
+                    self.coast.append(line)
 
     def area(self, a):
         t = a.tags
@@ -376,17 +383,65 @@ def split_by_category(items):
     return out, covered
 
 
-def unit_stats(unit_ea, items_ea, records):
-    """Stats for one unit (country or subdivision). items_ea: [(cat, geom_ea)] already valid."""
+def sea_polygons(country, coast):
+    """Parts of the country polygon (a projection in metres) on the water side of the coastline lines: the faces of the
+    country boundary noded with the coastline; a face is sea when more probe points 1 cm right of a coastline segment
+    (OSM: land on the left) than left of one fall in it. Returns (sea polygons, number of faces with probes of both sides:
+    broken or unclosed coastline)."""
+    if not len(coast):
+        return np.empty(0, dtype=object), 0
+    inside = shapely.intersection(coast, country)
+    edges = shapely.union_all(np.concatenate([[shapely.boundary(country)], inside]))  # noded linework
+    faces = shapely.get_parts(shapely.polygonize(shapely.get_parts(edges)))
+    # one probe pair per coastline segment, at the middle of its part inside the country
+    xy, line = shapely.get_coordinates(coast, return_index=True)
+    same = line[1:] == line[:-1]
+    a, b = xy[:-1][same], xy[1:][same]
+    d = b - a
+    length = np.hypot(d[:, 0], d[:, 1])
+    a, b, d, length = a[length > 0], b[length > 0], d[length > 0], length[length > 0]
+    left = np.column_stack([-d[:, 1], d[:, 0]]) / length[:, None] * 0.01  # 1 cm to the land side
+    segs = shapely.linestrings(np.stack([a, b], axis=1))
+    shapely.prepare(country)
+    whole = shapely.contains_properly(country, segs)
+    cut = np.flatnonzero(~whole & shapely.intersects(country, segs))  # crossing the border: few, so intersect those only
+    parts, of = shapely.get_parts(shapely.intersection(segs[cut], country), return_index=True)
+    line_part = (shapely.get_type_id(parts) == 1) & (shapely.length(parts) > 0.1)
+    mid = np.concatenate([(a[whole] + b[whole]) / 2,
+                          shapely.get_coordinates(shapely.line_interpolate_point(parts[line_part], 0.5, normalized=True))])
+    left = np.concatenate([left[whole], left[cut[of[line_part]]]])
+    tree = shapely.STRtree(faces)
+    land = np.bincount(tree.query(shapely.points(mid + left), predicate="within")[1], minlength=len(faces))
+    water = np.bincount(tree.query(shapely.points(mid - left), predicate="within")[1], minlength=len(faces))
+    return faces[water > land], int(((water > 0) & (land > 0)).sum())
+
+
+# 10 x 10 box cut by a coastline from (12, 4) to (4, 12) going north-west (both segment middles lie on the border):
+# land (left) south-west, sea the north-east triangle (6, 10)-(10, 10)-(10, 6)
+_s, _m = sea_polygons(shapely.box(0, 0, 10, 10), np.array([shapely.LineString([(12, 4), (8, 8), (4, 12)])]))
+assert len(_s) == 1 and _m == 0 and abs(shapely.area(_s[0]) - 8) < 1e-9 and shapely.contains_xy(_s[0], 9, 9)
+# island (counter-clockwise ring: land inside), so the rest of the box is sea
+_s, _m = sea_polygons(shapely.box(0, 0, 10, 10), np.array([shapely.LineString([(3, 3), (6, 3), (6, 6), (3, 6), (3, 3)])]))
+assert len(_s) == 1 and _m == 0 and abs(shapely.area(_s[0]) - 91) < 1e-9
+# clockwise ring: water inside (a sea inlet closed as a ring)
+_s, _m = sea_polygons(shapely.box(0, 0, 10, 10), np.array([shapely.LineString([(3, 3), (3, 6), (6, 6), (6, 3), (3, 3)])]))
+assert len(_s) == 1 and abs(shapely.area(_s[0]) - 9) < 1e-9
+assert len(sea_polygons(shapely.box(0, 0, 10, 10), np.empty(0, dtype=object))[0]) == 0
+
+
+def unit_stats(unit_ea, sea_ea, items_ea, records):
+    """Stats for one unit (country or subdivision). items_ea: [(cat, geom_ea)] already valid. All km2 but those of the
+    largest list are land (Q3): the unit without sea_ea. Areas at sea still count in area_count and the largest list."""
+    land_ea = unit_ea.difference(sea_ea)
     clipped = []
     ids = []
     prepared = shapely.prepared.prep(unit_ea)
     for (cat, g), rec in zip(items_ea, records):
         if prepared.intersects(g):
-            clipped.append((cat, g.intersection(unit_ea)))
+            clipped.append((cat, g.intersection(land_ea)))
             ids.append(rec)
     by_cat, total = split_by_category(clipped)
-    land = km2(unit_ea)  # TODO(G: coastal countries): clip to OSM land polygons; landlocked = whole area
+    land = km2(land_ea)
     prot = km2(total) if total is not None else 0.0
     largest = sorted(ids, key=lambda r: r["area_km2"], reverse=True)[:10]
     return {
@@ -524,6 +579,13 @@ def main():
     write_lanes(out, args.iso, lanes, h.ways)
 
     country_ea = shapely.make_valid(ea(h.country))
+    sea, mixed = sea_polygons(country_ea, np.array([ea(line) for line in h.coast], dtype=object))
+    sea_ea = unary_union(list(sea))
+    print(f"{args.iso}: {len(h.coast)} coastline ways, {len(sea)} sea polygons, {km2(sea_ea):,.0f} km2, {mixed} faces with both sides",
+          file=sys.stderr)
+    regions = json.loads((Path(__file__).parent.parent / "config" / "regions.json").read_text(encoding="utf-8"))["regions"]
+    if not len(sea) and any(r["iso"] == args.iso and r["coastal"] for r in regions):
+        sys.exit(f"{args.iso} is coastal but no sea was found: its land area would be wrong")
     items_ea, records = [], []
     for osm_id, cat, props, g in h.areas:
         gea = shapely.make_valid(ea(g))
@@ -536,9 +598,9 @@ def main():
     subs = [(code, name, g) for lvl, code, name, g in h.admin if lvl == level]
     print(f"{args.iso}: subdivision admin_level={level}, {len(subs)} units: {sorted(c for c, _, _ in subs)}", file=sys.stderr)
 
-    stats = {"iso": args.iso, "land_clip": False, **unit_stats(country_ea, items_ea, records), "subdivisions": []}
+    stats = {"iso": args.iso, "land_clip": True, **unit_stats(country_ea, sea_ea, items_ea, records), "subdivisions": []}
     for code, name, g in sorted(subs):
-        s = unit_stats(shapely.make_valid(ea(g)), items_ea, records)
+        s = unit_stats(shapely.make_valid(ea(g)), sea_ea, items_ea, records)
         stats["subdivisions"].append({"iso3166_2": code, "name": name, **s})
 
     # Checks (data-pipeline agent rule: small sanity check in every script)
