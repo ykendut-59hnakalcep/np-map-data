@@ -1,0 +1,124 @@
+name: Terrain raster dry run
+
+# Off-trail shortcuts phase 1 (vault "10 - Decisions/2026-12-28 Off-trail shortcuts"): builds the terrain-class raster
+# PMTiles of one country from its Geofabrik extract (OSM landcover and obstacles) and Copernicus GLO-30 (slope) with
+# scripts/build_terrain.py, and uploads it as a workflow artifact. Never a release, no manifest change. Manual only.
+on:
+  workflow_dispatch:
+    inputs:
+      country:
+        description: "ISO code from config/regions.json"
+        type: string
+        default: "HU"
+      snapshot:
+        description: "Geofabrik snapshot date YYMMDD (empty = newest)"
+        type: string
+        default: ""
+      tile_size:
+        description: "Cells per tile side at z12 (512 = about 13 m, 256 = about 26 m at 47 N)"
+        type: choice
+        options: ["512", "256"]
+        default: "512"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terrain-dry-run-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  COUNTRY: ${{ inputs.country || 'HU' }}
+  SNAPSHOT: ${{ inputs.snapshot }}
+  TILE_SIZE: ${{ inputs.tile_size || '512' }}
+  USER_AGENT: "np-map-data-pipeline/1 (+https://github.com/${{ github.repository }})"
+
+jobs:
+  terrain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: GDAL image (pin of .github/actions/rd5-tools), GNU time
+        run: |
+          START=$SECONDS
+          sudo apt-get update -q > /dev/null && sudo apt-get install -y -q time > /dev/null
+          GDAL_IMAGE=$(sed -n 's/^ *GDAL_IMAGE=//p' .github/actions/rd5-tools/action.yml)
+          test -n "$GDAL_IMAGE"
+          docker pull -q "$GDAL_IMAGE"
+          echo "GDAL_IMAGE=$GDAL_IMAGE" >> "$GITHUB_ENV"
+          printf '| Step | Seconds |\n|---|---|\n| pull %s | %s |\n' "$GDAL_IMAGE" "$((SECONDS - START))" > setup.md
+
+      - name: Download extract
+        run: |
+          [[ "$COUNTRY" =~ ^[A-Z]{2}$ ]] || { echo "country must be an ISO code" >&2; exit 1; }
+          mkdir -p work pbf
+          python -c '
+          import json, sys
+          regions = {r["iso"]: r["geofabrik"] for r in json.load(open("config/regions.json"))["regions"]}
+          print(sys.argv[1], regions[sys.argv[1]])   # KeyError = unknown iso code
+          ' "$COUNTRY" > terrain-regions.txt
+          if [ -n "${SNAPSHOT:-}" ]; then
+            [[ "$SNAPSHOT" =~ ^[0-9]{6}$ ]] || { echo "snapshot must be YYMMDD" >&2; exit 1; }
+            DATE=$SNAPSHOT
+          else
+            DATE=$(scripts/geofabrik_snapshot.sh terrain-regions.txt)
+          fi
+          read -r ISO PATH_ < terrain-regions.txt
+          START=$SECONDS
+          curl -fsSL --connect-timeout 60 --retry 5 --retry-delay 60 --retry-all-errors -C - -A "$USER_AGENT" \
+            -o "pbf/$ISO.osm.pbf" "https://download.geofabrik.de/$PATH_/${PATH_##*/}-$DATE.osm.pbf"
+          echo "| download $PATH_-$DATE ($(stat -c %s "pbf/$ISO.osm.pbf") B) | $((SECONDS - START)) |" >> setup.md
+          echo "DATE=$DATE" >> "$GITHUB_ENV"
+
+      - name: Download GLO-30
+        run: |
+          START=$SECONDS
+          python scripts/dem_tiles.py "pbf/$COUNTRY.osm.pbf" > dem-tiles.txt
+          bash scripts/dem_download.sh dem-tiles.txt work/dem
+          echo "| GLO-30 COG tiles ($(ls work/dem/*.tif | wc -l) files, $(cat work/dem/*.tif | wc -c) B) | $((SECONDS - START)) |" >> setup.md
+
+      - name: Build terrain raster
+        run: |
+          GDAL="docker run --rm -u $(id -u):$(id -g) -v $PWD/work:$PWD/work $GDAL_IMAGE" /usr/bin/time -v -o work/time.txt \
+            python scripts/build_terrain.py --pbf "pbf/$COUNTRY.osm.pbf" --iso "$COUNTRY" --dem work/dem/*.tif \
+              --out work --build "$DATE-run${{ github.run_number }}" --tile-size "$TILE_SIZE"
+          grep -E "Elapsed|Maximum resident" work/time.txt
+          python scripts/tile_stats.py work/terrain-*.pmtiles
+
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo "## Terrain raster dry run: $COUNTRY, snapshot ${DATE:-?}, $TILE_SIZE px, $GDAL_IMAGE"
+            echo "Runner: $(nproc) CPUs, $(free -g | awk '/Mem:/ {print $2}') GB RAM"
+            echo
+            cat setup.md 2>/dev/null || true
+            echo
+            grep -E "Elapsed|Maximum resident" work/time.txt 2>/dev/null | sed 's/^\s*/- python /' || true
+            echo
+            cat work/terrain-measure.md 2>/dev/null || true
+            echo
+            echo "Disk: $(df -h . | awk 'NR == 2 {print $4}') free"
+          } | tee -a "$GITHUB_STEP_SUMMARY"   # also in the log: gh cannot read job summaries
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: ${{ !cancelled() && hashFiles('work/terrain-*.pmtiles') != '' }}
+        with:
+          name: terrain-${{ env.COUNTRY }}-${{ env.TILE_SIZE }}-run${{ github.run_number }}
+          path: work/terrain-*.pmtiles
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0   # tiles are gzip already
