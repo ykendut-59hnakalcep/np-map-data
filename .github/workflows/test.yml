@@ -111,7 +111,7 @@ jobs:
           docker pull -q "$GDAL_IMAGE"
           echo "GDAL_IMAGE=$GDAL_IMAGE" >> "$GITHUB_ENV"
 
-      - name: Build the fixture raster (512 px twice: same input, same output; 256 px) and check
+      - name: Build the fixture raster (512 px twice for same input, same output; 256 px) and check
         run: |
           mkdir -p work
           python tests/make_terrain_fixture.py work/tf.osm work/tf-dem.asc
