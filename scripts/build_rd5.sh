@@ -27,9 +27,6 @@ HERE=$(dirname "$(realpath "$0")")
 JAR=$(ls "$SRC"/brouter-server/build/libs/brouter-*-all.jar)
 PROFILES="$SRC/misc/profiles2"
 GDAL=${GDAL:-}
-UA=${USER_AGENT:-np-map-data-pipeline/1}
-DEM_URL=https://copernicus-dem-30m.s3.amazonaws.com   # GLO-30 Public, AWS open data (registry.opendata.aws/copernicus-dem)
-CURL=(curl -fsSL --connect-timeout 60 --retry 5 --retry-delay 60 --retry-all-errors -A "$UA")
 # The planet script's heap (misc/scripts/mapcreation/process_pbf_planet.sh) without -Xms, so peak RSS shows real use.
 JAVA=(java -Xmx6144M -Xmn256M -cp "$JAR")
 
@@ -64,19 +61,8 @@ timed() {  # timed <step> <command...>: wall time only (shell loops and docker r
   echo "| $step | $((SECONDS - start)) | not measured | $(free_gb) |" >> "$MEASURE"
 }
 
-dem_download() {  # GLO-30 COG tiles over each extract's bbox; tiles not in tileList.txt (sea, unreleased) stay missing
-  # tileList.txt has CRLF line ends
-  "${CURL[@]}" "$DEM_URL/tileList.txt" | tr -d '\r' > "$WORK/cog/tileList.txt"
-  local t name
-  while read -r t; do
-    name="Copernicus_DSM_COG_10_${t:0:3}_00_${t:3}_00_DEM"
-    if grep -qx "$name" "$WORK/cog/tileList.txt"; then
-      "${CURL[@]}" -C - -o "$WORK/cog/$t.tif" "$DEM_URL/$name/$name.tif"
-    else
-      echo "no GLO-30 tile $name: no elevation there" >&2
-    fi
-  done < "$WORK/dem-tiles.txt"
-  ls "$WORK"/cog/*.tif > /dev/null || { echo "no GLO-30 tile found for the extracts" >&2; return 1; }
+dem_download() {  # GLO-30 COG tiles over each extract's bbox into cog/; tiles not in tileList.txt (sea, unreleased) stay missing
+  bash "$HERE/dem_download.sh" "$WORK/dem-tiles.txt" "$WORK/cog"   # shared with the terrain raster dry run
 }
 
 dem_hgt() {  # COG mosaic -> one 3601x3601 Int16 .hgt per tile, pixel centres on whole arcseconds (BRouter's 1" grid)

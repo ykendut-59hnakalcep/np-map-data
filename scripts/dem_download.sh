@@ -2,8 +2,7 @@
 # Downloads the Copernicus GLO-30 COG tiles named in <tiles.txt> (scripts/dem_tiles.py output, e.g. N47E019) into
 # <out-dir>/<name>.tif. Tiles not in the bucket's tileList.txt (sea, unreleased) are skipped with a message.
 # usage: scripts/dem_download.sh <tiles.txt> <out-dir>    (needs curl; $USER_AGENT optional)
-# shortcut: same loop as dem_download() in build_rd5.sh; make build_rd5.sh call this script when the terrain raster
-# joins weekly.yml (phase 5), so there is one copy.
+# Used by build_rd5.sh (rd5 routing data) and the terrain raster dry run.
 set -euo pipefail
 TILES=$1
 OUT=$2

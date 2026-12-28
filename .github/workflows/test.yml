@@ -111,6 +111,9 @@ jobs:
           docker pull -q "$GDAL_IMAGE"
           echo "GDAL_IMAGE=$GDAL_IMAGE" >> "$GITHUB_ENV"
 
+      - name: Shell syntax (build_rd5.sh calls dem_download.sh; the rd5 build itself runs only in rd5-dry-run.yml and weekly.yml)
+        run: for f in scripts/build_rd5.sh scripts/dem_download.sh scripts/check_rd5_routes.sh scripts/geofabrik_snapshot.sh; do bash -n "$f"; done
+
       - name: Build the fixture raster (512 px twice for same input, same output; 256 px) and check
         run: |
           mkdir -p work

@@ -53,6 +53,8 @@ box(19.035, 47.5205, 19.040, 47.5235, {"landuse": "military"})
 box(19.042, 47.5205, 19.046, 47.5235, {"landuse": "meadow", "access": "private"})
 box(19.047, 47.5205, 19.052, 47.5235, {"natural": "wood", "access:offroad": "no"})
 box(19.053, 47.5205, 19.057, 47.5235, {"landuse": "residential"})
+box(19.031, 47.5205, 19.034, 47.5235, {"natural": "water", "access": "private"})  # private lake: stays water
+way([(19.0355, 47.5225), (19.0395, 47.5225)], {"waterway": "river"})  # river inside the military area: stays military
 box(19.0130, 47.5320, 19.0136, 47.5324, {"building": "yes"})
 box(19.022, 47.5355, 19.024, 47.5375, {"natural": "glacier"})
 # E1: square fence with a gate on its south side; the path is split at the gate (two ways end there)

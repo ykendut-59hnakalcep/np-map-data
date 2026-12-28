@@ -79,10 +79,25 @@ AERO_AREAS = {"aerodrome", "runway", "taxiway", "apron", "helipad", "heliport"}
 FOOT_OK = {"yes", "designated", "permissive"}
 AREA_KEYS = ("landuse", "leisure", "amenity", "natural", "man_made", "power", "tourism", "historic", "sport",
              "industrial", "office", "shop", "craft", "club")
-# Burn order inside a raster (later wins where features overlap): obstacles the developer settings can lift first, so
-# a cell holding both a liftable and a hard obstacle keeps the hard one
-R_ORDER = (NO_OFFTRAIL, PRIVATE, AEROWAY, MILITARY, BUILDING)
-L_ORDER = (WATER, CLIFF, AEROWAY, RAILWAY, MOTORWAY, BARRIER)
+# Where obstacles meet in a cell: hard (no developer switch lifts it) > water > cliff > private land > passable, so
+# lifting one switch never opens a cell that holds another obstacle (a private lake stays water, a river through a
+# military area stays military). Equal rank: the later layer wins. stack() applies it between layers; the burn order
+# inside a raster (later wins) follows the same rank.
+RANK = np.zeros(256, dtype=np.uint8)
+RANK[16:] = 4
+RANK[WATER], RANK[CLIFF], RANK[PRIVATE] = 3, 2, 1
+R_ORDER = (PRIVATE, NO_OFFTRAIL, AEROWAY, MILITARY, BUILDING)
+L_ORDER = (CLIFF, WATER, AEROWAY, RAILWAY, MOTORWAY, BARRIER)
+
+
+def stack(cur, cand):
+    """Cell classes after laying cand (0 = nothing) over cur by RANK."""
+    return np.where((cand > 0) & (RANK[cand] >= RANK[cur]), cand, cur).astype(np.uint8)
+
+
+assert stack(np.array([WATER, MILITARY, FOREST, CLIFF, BUILDING], np.uint8),
+             np.array([PRIVATE, WATER, PRIVATE, WATER, 0], np.uint8)).tolist() == [WATER, MILITARY, PRIVATE, WATER, BUILDING]
+assert [RANK[c] for c in R_ORDER] == sorted(RANK[c] for c in R_ORDER) and [RANK[c] for c in L_ORDER] == sorted(RANK[c] for c in L_ORDER)
 STREAM_MAX_WIDTH = 3.0  # m: narrower streams, ditches and drains can be stepped over (class STREAM), wider ones are WATER
 
 
@@ -468,6 +483,7 @@ def main():
     ras = {k: np.memmap(tmp / f"{k}.bin", dtype=np.uint8, mode="r", shape=(H, W)) for k in "ASRLWCK"}
     dem = np.memmap(tmp / "dem.bin", dtype="<f4", mode="r", shape=(H, W))
     class_cells, band_cells = np.zeros(32, dtype=np.int64), np.zeros(8, dtype=np.int64)
+    class_band = np.zeros((32, 8), dtype=np.int64)  # GLO-30 is a surface model: false steep cells at forest edges show here
     covered = inside = 0
     area_m2 = 0.0
     out_tiles = {}
@@ -481,11 +497,10 @@ def main():
         cls = a
         s = ras["S"][r0:r1]
         cls = np.where((s > 0) & (cls < 16), s, cls)
-        r = ras["R"][r0:r1]
-        cls = np.where(r > 0, r, cls)
-        lv = ras["L"][r0:r1]
+        cls = stack(cls, np.array(ras["R"][r0:r1]))
+        lv = np.array(ras["L"][r0:r1])
         lin = lv > 0
-        cls = np.where(lin, lv, cls).astype(np.uint8)
+        cls = stack(cls, lv)
         if halo is not None:
             c2, l2 = np.vstack([halo, cls]), np.vstack([np.zeros((1, W), bool), lin])
             close_diagonals(c2, l2)
@@ -515,6 +530,7 @@ def main():
         band[ok] = np.minimum(deg[ok] // 10, 4).astype(np.uint8)
         class_cells += np.bincount(cls[k], minlength=32)
         band_cells += np.bincount(band[k], minlength=8)
+        class_band += np.bincount(cls[k].astype(np.int64) * 8 + band[k], minlength=256).reshape(32, 8)
         area_m2 += float((k.sum(axis=1) * ground ** 2).sum())
         cell = (band << 5 | cls).astype(np.uint8)
         for tx in range(x1 - x0 + 1):
@@ -571,6 +587,14 @@ def main():
         f.write("\n| Slope band | Range | Cells | Share |\n|---|---|---|---|\n")
         f.writelines(f"| {b} | {BANDS[b]} | {band_cells[b]:,} | {band_cells[b] / inside:.2%} |\n"
                      for b in sorted(BANDS) if band_cells[b])
+        bands = sorted(BANDS)
+        f.write("\n| Class / slope band | " + " | ".join(map(str, bands)) + " | share in band 4 |\n|---|"
+                + "---|" * (len(bands) + 1) + "\n")
+        for c in sorted(CLASSES):
+            if class_cells[c]:
+                row = " | ".join(f"{class_band[c, b]:,}" for b in bands)
+                f.write(f"| {c} {CLASSES[c].split(' (')[0]} | {row} | {class_band[c, 4] / class_cells[c]:.2%} |\n")
+    assert class_band.sum(axis=1).tolist() == class_cells.tolist()
     print((out / "terrain-measure.md").read_text(encoding="utf-8"))
 
 

@@ -30,6 +30,7 @@ assert area_classes({"boundary": "protected_area", "access": "no"}) == [("R", NO
 assert area_classes({"building": "yes", "landuse": "military"}) == [("R", BUILDING)]
 assert area_classes({"landuse": "residential"}) == [("A", DEVELOPED)] and area_classes({"barrier": "fence"}) == []
 assert area_classes({"highway": "service", "access": "private"}) == [] and area_classes({"building": "no"}) == []
+assert area_classes({"natural": "water", "access": "private"}) == [("A", WATER), ("R", PRIVATE)]  # stack() keeps WATER
 print("terrain rules OK")
 
 path = sys.argv[1]
@@ -70,7 +71,7 @@ def at(lon, lat):
 expect = {(19.006, 47.506): FOREST, (19.009, 47.509): OPEN, (19.018, 47.506): WATER, (19.021, 47.509): FARMLAND,
           (19.020, 47.515): FARMLAND, (19.0315, 47.508): SCRUB, (19.0355, 47.508): WETLAND, (19.0395, 47.508): ROCK,
           (19.0435, 47.508): SAND, (19.0475, 47.508): ORCHARD, (19.0515, 47.508): OPEN, (19.0555, 47.508): ORCHARD,
-          (19.0375, 47.522): MILITARY, (19.044, 47.522): PRIVATE, (19.0495, 47.522): NO_OFFTRAIL,
+          (19.0375, 47.522): MILITARY, (19.0325, 47.522): WATER, (19.0375, 47.5225): MILITARY, (19.044, 47.522): PRIVATE, (19.0495, 47.522): NO_OFFTRAIL,
           (19.055, 47.522): DEVELOPED, (19.0133, 47.5322): BUILDING, (19.023, 47.5365): GLACIER,
           (19.015, 47.5365): AEROWAY, (19.0035, 47.528): CLIFF, (19.020, 47.523): WATER, (19.012, 47.523): WAY,
           (19.026, 47.528): STREAM, (19.029, 47.528): WATER, (19.035, 47.528): UNKNOWN,
