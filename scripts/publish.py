@@ -5,10 +5,12 @@ Usage: publish.py --work DIR --build BUILD --repo OWNER/NAME --tag TAG [--previo
 Expects in DIR: <ISO>-stats.json and <ISO>-regions.json files, protected-areas-<BUILD>.pmtiles, routes-<BUILD>.pmtiles,
 cycling-<BUILD>.pmtiles and bike-lanes-<BUILD>.pmtiles (made by tippecanoe), search-<ISO>-<BUILD>.sqlite.gz for every
 country of the stats (search_index.py; files.search).
+Optional: terrain-<ISO>-<BUILD>.pmtiles (build_terrain.py): files.terrain lists the countries of the stats that have
+one; a country whose terrain build failed is left out and the release goes on (weekly.yml).
 Writes in DIR: stats-<BUILD>.json, regions-<BUILD>.json, manifest.json.
 Asset URLs are versioned and never reused (vault decision "2026-12-08 PMTiles hosting with versioned URLs").
 """
-import argparse, glob, hashlib, json, os, urllib.parse, urllib.request
+import argparse, glob, gzip, hashlib, json, os, struct, urllib.parse, urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -98,6 +100,32 @@ def write_regions(work, build, isos, name):
     print(f"{name}: {len(regions)} regions, {os.path.getsize(os.path.join(work, name)):,} bytes")
 
 
+def pmtiles_metadata(path):
+    """JSON metadata of a PMTiles v3 file (gzip or uncompressed)."""
+    with open(path, "rb") as f:
+        head = f.read(127)
+        assert head[:7] == b"PMTiles" and head[7] == 3, f"{path}: not PMTiles v3"
+        meta_off, meta_len = struct.unpack_from("<2Q", head, 24)
+        f.seek(meta_off)
+        raw = f.read(meta_len)
+    return json.loads(gzip.decompress(raw) if head[97] == 2 else raw)
+
+
+def terrain(work, build, isos, asset):
+    """files.terrain (off-trail shortcuts, vault "Data pipeline" § Terrain-class raster), or None without any file:
+    schema = the file format_version, tile_size from the files' metadata (all must agree)."""
+    found = {iso: f"terrain-{iso}-{build}.pmtiles" for iso in isos
+             if os.path.exists(os.path.join(work, f"terrain-{iso}-{build}.pmtiles"))}
+    print(f"terrain: {sorted(found)}; none for {[i for i in isos if i not in found]}")
+    if not found:
+        return None
+    metas = {iso: pmtiles_metadata(os.path.join(work, name)) for iso, name in found.items()}
+    assert all(m["iso"] == iso and m["build"] == build for iso, m in metas.items()), metas
+    schema, size = {m["format_version"] for m in metas.values()}, {m["tile_size"] for m in metas.values()}
+    assert len(schema) == 1 and len(size) == 1, (schema, size)
+    return {"schema": schema.pop(), "tile_size": size.pop(), "countries": {iso: asset(n) for iso, n in found.items()}}
+
+
 def routing(rd5_dir, base):
     """files.routing for the app (DataManifest.routingBaseUrl): the release folder the rd5 files are uploaded to and their
     lookup version, read from the files (all must agree). The app appends "<name>.rd5" and treats 404 as no data."""
@@ -174,6 +202,10 @@ def main():
     # Offline search (vault "70 - Design/71 - Search" §3.2), additive: one file per country of the stats; a missing one
     # fails the build. schema = the search file schema (PRAGMA user_version), not the manifest schema_version
     files["search"] = {"schema": SEARCH_SCHEMA, "countries": {iso: asset(f"search-{iso}-{a.build}.sqlite.gz") for iso in isos}}
+    # Terrain rasters (off-trail shortcuts), additive: only the countries whose build succeeded
+    t = terrain(a.work, a.build, isos, asset)
+    if t:
+        files["terrain"] = t
     manifest = {
         "schema_version": SCHEMA_VERSION,
         "build": a.build,

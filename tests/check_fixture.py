@@ -481,3 +481,13 @@ if gzs:
         assert re.fullmatch(r"https://github\.com/[^/]+/[^/]+/releases/download/data-[^/]+/search-[A-Z]{2}-[^/]+\.sqlite\.gz", a["url"]), a
         assert a["bytes"] == os.path.getsize(path) <= 64 << 20 and a["sha256"] == sha256(path), a
         print("manifest files.search OK:", se)
+        # files.terrain (test.yml writes terrain-HU-test.pmtiles and terrain-XX-test.pmtiles; XX is not in the stats)
+        te = man["files"]["terrain"]
+        assert te["schema"] == 1 and te["tile_size"] == 256 and sorted(te["countries"]) == ["HU"], te
+        a = te["countries"]["HU"]
+        path = os.path.join(work, a["name"])
+        assert a == {"name": f"terrain-HU-{man['build']}.pmtiles", "url": f"{folder}{a['name']}",
+                     "bytes": os.path.getsize(path), "sha256": sha256(path)}, a
+        from publish import terrain  # noqa: E402
+        assert terrain(work, "none", ["HU"], None) is None  # no file of that build: no files.terrain
+        print("manifest files.terrain OK:", te)
