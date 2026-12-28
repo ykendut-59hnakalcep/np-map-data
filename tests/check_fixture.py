@@ -481,13 +481,30 @@ if gzs:
         assert re.fullmatch(r"https://github\.com/[^/]+/[^/]+/releases/download/data-[^/]+/search-[A-Z]{2}-[^/]+\.sqlite\.gz", a["url"]), a
         assert a["bytes"] == os.path.getsize(path) <= 64 << 20 and a["sha256"] == sha256(path), a
         print("manifest files.search OK:", se)
-        # files.terrain (test.yml writes terrain-HU-test.pmtiles and terrain-XX-test.pmtiles; XX is not in the stats)
-        te = man["files"]["terrain"]
-        assert te["schema"] == 1 and te["tile_size"] == 256 and sorted(te["countries"]) == ["HU"], te
-        a = te["countries"]["HU"]
-        path = os.path.join(work, a["name"])
-        assert a == {"name": f"terrain-HU-{man['build']}.pmtiles", "url": f"{folder}{a['name']}",
-                     "bytes": os.path.getsize(path), "sha256": sha256(path)}, a
-        from publish import terrain  # noqa: E402
+        # files.terrain (test.yml): the data build carries the previous manifest's entry over unchanged (HU and SK of an
+        # older terrain build) ...
+        with open(os.path.join(work, "previous-manifest.json"), encoding="utf-8") as f:
+            old = json.load(f)["files"]["terrain"]
+        assert man["files"]["terrain"] == old, man["files"]["terrain"]
+        # ... and terrain.yml's publish (--terrain-only, work/tr, build t1, tag data-terrain-t1) changes only files.terrain: HU gets the new file,
+        # SK (no file: a failed build) keeps its old entry, XX (not a region) stays out
+        with open(os.path.join(work, "tr", "manifest.json"), encoding="utf-8") as f:
+            tm = json.load(f)
+        te = tm["files"]["terrain"]
+        path = os.path.join(work, "tr", "terrain-HU-t1.pmtiles")
+        tfolder = folder.replace(f"/{man['tag']}/", "/data-terrain-t1/")
+        assert te == {"schema": 1, "tile_size": 256, "countries": {
+            "HU": {"name": "terrain-HU-t1.pmtiles", "url": tfolder + "terrain-HU-t1.pmtiles",
+                   "bytes": os.path.getsize(path), "sha256": sha256(path)},
+            "SK": old["countries"]["SK"]}}, te
+        assert {**tm, "files": {**tm["files"], "terrain": old}} == man, "--terrain-only changed more than files.terrain"
+        from publish import terrain, update_terrain  # noqa: E402
         assert terrain(work, "none", ["HU"], None) is None  # no file of that build: no files.terrain
-        print("manifest files.terrain OK:", te)
+        with tempfile.TemporaryDirectory() as d:  # no terrain file at all: fails, so terrain.yml makes no release
+            try:
+                update_terrain(d, "t1", "b/", man_path)
+            except AssertionError:
+                pass
+            else:
+                raise AssertionError("--terrain-only accepted a build without terrain files")
+        print("manifest files.terrain OK (carried over, merged):", te)

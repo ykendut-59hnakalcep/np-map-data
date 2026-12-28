@@ -1,13 +1,16 @@
 """Merge region outputs into one build: stats with continents, regions file, manifest.
 
 Usage: publish.py --work DIR --build BUILD --repo OWNER/NAME --tag TAG [--previous manifest.json] [--rd5 DIR]
+       publish.py --terrain-only --work DIR --build BUILD --repo OWNER/NAME --tag TAG --previous manifest.json
 --rd5: BRouter rd5 files to release under their own names (E15_N45.rd5); adds files.routing (base URL, lookup version).
 Expects in DIR: <ISO>-stats.json and <ISO>-regions.json files, protected-areas-<BUILD>.pmtiles, routes-<BUILD>.pmtiles,
 cycling-<BUILD>.pmtiles and bike-lanes-<BUILD>.pmtiles (made by tippecanoe), search-<ISO>-<BUILD>.sqlite.gz for every
 country of the stats (search_index.py; files.search).
-Optional: terrain-<ISO>-<BUILD>.pmtiles (build_terrain.py): files.terrain lists the countries of the stats that have
-one; a country whose terrain build failed is left out and the release goes on (weekly.yml).
+files.terrain is carried over unchanged from --previous: terrain.yml builds the terrain rasters, not weekly.yml.
 Writes in DIR: stats-<BUILD>.json, regions-<BUILD>.json, manifest.json.
+--terrain-only (terrain.yml): DIR holds the terrain-<ISO>-<BUILD>.pmtiles (build_terrain.py) of the countries whose build
+succeeded; writes DIR/manifest.json = --previous with only files.terrain changed: those countries get the new file, every
+other country keeps its previous entry (a failed build keeps last month's file).
 Asset URLs are versioned and never reused (vault decision "2026-12-08 PMTiles hosting with versioned URLs").
 """
 import argparse, glob, gzip, hashlib, json, os, struct, urllib.parse, urllib.request
@@ -65,6 +68,14 @@ def set_service(path, name, value):
         json.dump(m, f, ensure_ascii=False, indent=2)
 
 
+def previous_terrain(previous):
+    """files.terrain of the committed manifest.json, or None: a data build (weekly.yml) carries it over unchanged."""
+    if previous and os.path.exists(previous):
+        with open(previous, encoding="utf-8") as f:
+            return json.load(f).get("files", {}).get("terrain")
+    return None
+
+
 def sha256(path):
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -111,6 +122,12 @@ def pmtiles_metadata(path):
     return json.loads(gzip.decompress(raw) if head[97] == 2 else raw)
 
 
+def asset(work, base, name):
+    """Manifest entry of a release file: name, URL in the release folder base, bytes, SHA-256."""
+    path = os.path.join(work, name)
+    return {"name": name, "url": base + name, "bytes": os.path.getsize(path), "sha256": sha256(path)}
+
+
 def terrain(work, build, isos, asset):
     """files.terrain (off-trail shortcuts, vault "Data pipeline" § Terrain-class raster), or None without any file:
     schema = the file format_version, tile_size from the files' metadata (all must agree)."""
@@ -124,6 +141,37 @@ def terrain(work, build, isos, asset):
     schema, size = {m["format_version"] for m in metas.values()}, {m["tile_size"] for m in metas.values()}
     assert len(schema) == 1 and len(size) == 1, (schema, size)
     return {"schema": schema.pop(), "tile_size": size.pop(), "countries": {iso: asset(n) for iso, n in found.items()}}
+
+
+def merge_terrain(old, new):
+    """files.terrain after a terrain build: the new countries win, the others keep their old entry. A change of schema or
+    tile size drops the old entries (one format per manifest: the app reads schema and tile_size once)."""
+    if not old or (new and (old["schema"], old["tile_size"]) != (new["schema"], new["tile_size"])):
+        return new
+    if not new:
+        return old
+    return {**new, "countries": dict(sorted({**old["countries"], **new["countries"]}.items()))}
+
+
+_o = {"schema": 1, "tile_size": 256, "countries": {"SK": "old SK", "HU": "old HU"}}  # self-check on every import
+assert merge_terrain(_o, {**_o, "countries": {"HU": "new HU"}}) == {**_o, "countries": {"HU": "new HU", "SK": "old SK"}}
+assert merge_terrain(_o, None) == _o and merge_terrain(None, _o) == _o and merge_terrain(None, None) is None
+assert merge_terrain(_o, {**_o, "tile_size": 512, "countries": {"HU": 1}}) == {**_o, "tile_size": 512, "countries": {"HU": 1}}
+
+
+def update_terrain(work, build, base, previous):
+    """--terrain-only (terrain.yml): work/manifest.json = previous with files.terrain merged (merge_terrain), nothing else
+    changed. Looks for the terrain files of the previous manifest's regions; fails when there is none (no release)."""
+    with open(previous, encoding="utf-8") as f:
+        m = json.load(f)
+    new = terrain(work, build, m["regions"], lambda n: asset(work, base, n))
+    assert new, "no terrain file built: manifest unchanged, no release"
+    m["files"]["terrain"] = merge_terrain(m["files"].get("terrain"), new)
+    kept = sorted(set(m["files"]["terrain"]["countries"]) - set(new["countries"]))
+    print(f"terrain: new files for {sorted(new['countries'])}, previous entry kept for {kept}")
+    with open(os.path.join(work, "manifest.json"), "w", encoding="utf-8") as f:
+        json.dump(m, f, ensure_ascii=False, indent=2)
+    print(json.dumps(m["files"]["terrain"], indent=2))
 
 
 def routing(rd5_dir, base):
@@ -145,7 +193,13 @@ def main():
     ap.add_argument("--tag", required=True)
     ap.add_argument("--previous", help="manifest.json committed on main; its services switches are kept")
     ap.add_argument("--rd5", help="directory of the rd5 files released with this build (adds files.routing)")
+    ap.add_argument("--terrain-only", action="store_true", help="terrain.yml: rewrite only files.terrain of --previous")
     a = ap.parse_args()
+    base = f"https://github.com/{a.repo}/releases/download/{a.tag}/"
+    if a.terrain_only:
+        assert a.previous and os.path.exists(a.previous) and not a.rd5, "--terrain-only needs --previous and takes no --rd5"
+        update_terrain(a.work, a.build, base, a.previous)
+        return
 
     cmap = continents()
     countries = []
@@ -181,13 +235,7 @@ def main():
     regions_name = f"regions-{a.build}.json"
     write_regions(a.work, a.build, isos, regions_name)
 
-    base = f"https://github.com/{a.repo}/releases/download/{a.tag}/"
-
-    def asset(name):
-        path = os.path.join(a.work, name)
-        return {"name": name, "url": base + name, "bytes": os.path.getsize(path), "sha256": sha256(path)}
-
-    files = {key: asset(name) for key, name in (
+    files = {key: asset(a.work, base, name) for key, name in (
         ("protected_areas", f"protected-areas-{a.build}.pmtiles"), ("stats", stats_name),
         ("routes", f"routes-{a.build}.pmtiles"), ("cycling", f"cycling-{a.build}.pmtiles"),
         ("bike_lanes", f"bike-lanes-{a.build}.pmtiles"), ("regions", regions_name))}
@@ -201,9 +249,9 @@ def main():
         files["routing"] = routing(a.rd5, base)
     # Offline search (vault "70 - Design/71 - Search" §3.2), additive: one file per country of the stats; a missing one
     # fails the build. schema = the search file schema (PRAGMA user_version), not the manifest schema_version
-    files["search"] = {"schema": SEARCH_SCHEMA, "countries": {iso: asset(f"search-{iso}-{a.build}.sqlite.gz") for iso in isos}}
-    # Terrain rasters (off-trail shortcuts), additive: only the countries whose build succeeded
-    t = terrain(a.work, a.build, isos, asset)
+    files["search"] = {"schema": SEARCH_SCHEMA, "countries": {iso: asset(a.work, base, f"search-{iso}-{a.build}.sqlite.gz") for iso in isos}}
+    # Terrain rasters (off-trail shortcuts), additive: terrain.yml writes them monthly, a data build keeps them as they are
+    t = previous_terrain(a.previous)
     if t:
         files["terrain"] = t
     manifest = {

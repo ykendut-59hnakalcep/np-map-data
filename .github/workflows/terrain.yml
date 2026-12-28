@@ -1,0 +1,184 @@
+name: Monthly terrain build
+
+# Terrain-class rasters for off-trail shortcuts (vault decision "2026-12-28 Terrain rasters in their own monthly
+# workflow"; "Data pipeline" § Terrain raster). Landcover and obstacles change slowly, and eight countries took
+# 2h20m in dry run 52266306469 and DE (cut after 37 min) is not yet measured, too much for weekly.yml. Builds terrain-<ISO>-<BUILD>.pmtiles for every region from
+# its own Geofabrik download and the GLO-30 tiles, publishes them as release data-terrain-<BUILD> (never overwritten;
+# app 0.27.0 accepts data-* release URLs only) and
+# rewrites only files.terrain of manifest.json on main (scripts/publish.py --terrain-only). A country that fails or
+# runs out of time keeps its previous entry; weekly.yml carries files.terrain over unchanged.
+on:
+  schedule:
+    # Every Wednesday 02:00 UTC, the gate job lets only the first one of the month through (in cron, day of month and
+    # day of week together mean "either", so "1-7 * 3" would run on days 1-7 and every Wednesday). Not Friday: weekly.yml
+    - cron: "0 2 * * 3"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build and measure only: no release, no manifest commit"
+        type: boolean
+        default: false
+      snapshot:
+        description: "Geofabrik snapshot date YYMMDD to build from (empty = newest date every country has)"
+        type: string
+        default: ""
+
+permissions:
+  contents: write          # create releases and commit manifest.json
+
+env:
+  USER_AGENT: "np-map-data-pipeline/1 (+https://github.com/${{ github.repository }})"
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      run: ${{ steps.day.outputs.run }}
+    steps:
+      - id: day
+        run: |
+          if [ "${{ github.event_name }}" != schedule ] || [ "$(date -u +%-d)" -le 7 ]; then RUN=true; else RUN=false; fi
+          echo "run=$RUN" | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    # The whole job stays within 330 min (GitHub's limit is 360): terrain stops starting or running countries 300 min
+    # after JOB_START, which leaves time for the manifest, the release upload (~300 MB) and the commit.
+    timeout-minutes: 330
+    # Same group as weekly.yml and services.yml (job level, so the gate job above never queues there): only one of
+    # them writes manifest.json at a time; a run that starts while another one runs waits for it
+    concurrency:
+      group: data-build
+      cancel-in-progress: false
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Set build id
+        run: |
+          echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"   # terrain time budget (a minute after the real start)
+          BUILD="$(date -u +%Y%m%d)-${{ github.run_number }}"
+          echo "BUILD=$BUILD" >> "$GITHUB_ENV"
+          echo "TAG=data-terrain-$BUILD" >> "$GITHUB_ENV"   # app 0.27.0 accepts terrain URLs of data-* releases only (DataManifest.TERRAIN_URL)
+
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      # GDAL image, osmium-tool (strip extracts of build_terrain.py --strip-mb) and GNU time at the pins of weekly.yml
+      - uses: ./.github/actions/rd5-tools
+
+      - name: Download extracts
+        env:
+          SNAPSHOT: ${{ inputs.snapshot }}
+        run: |
+          mkdir -p work pbf
+          python -c '
+          import json
+          for r in json.load(open("config/regions.json"))["regions"]:
+              print(r["iso"], r["geofabrik"])
+          ' > regions.txt
+          # One dated Geofabrik snapshot for all countries, fetched and resumed as in weekly.yml "Build regions"
+          if [ -n "${SNAPSHOT:-}" ]; then
+            [[ "$SNAPSHOT" =~ ^[0-9]{6}$ ]] || { echo "snapshot must be YYMMDD" >&2; exit 1; }
+            DATE=$SNAPSHOT
+          else
+            DATE=$(scripts/geofabrik_snapshot.sh regions.txt)
+          fi
+          echo "Geofabrik snapshot $DATE"
+          while read -r ISO PATH_; do
+            curl -fsSL --connect-timeout 60 --retry 5 --retry-delay 60 --retry-all-errors -C - -A "$USER_AGENT" -o "pbf/$ISO.osm.pbf" "https://download.geofabrik.de/$PATH_/${PATH_##*/}-$DATE.osm.pbf"
+            echo "$ISO: $(du -h "pbf/$ISO.osm.pbf" | cut -f1)"
+          done < regions.txt
+          # Largest extract first (DE, PL, RO, ...): the country most likely to hit the time budget always gets its chance
+          ls -S pbf/*.osm.pbf | xargs -n1 basename | cut -d. -f1 > order.txt
+          echo "Order: $(tr '\n' ' ' < order.txt)"
+          echo "DATE=$DATE" >> "$GITHUB_ENV"
+
+      - name: Download GLO-30
+        run: |
+          # shellcheck disable=SC2046
+          python scripts/dem_tiles.py $(awk '{print "pbf/" $1 ".osm.pbf"}' regions.txt) > dem-tiles.txt
+          bash scripts/dem_download.sh dem-tiles.txt dem
+
+      # build_terrain.py per country (moved from weekly.yml, PR 19): 256 px tiles; --strip-mb 300 builds extracts over
+      # 300 MB in strips (runner: 15 GB RAM; PL peaked at 9.9 GB). A failed country is logged and left out, the others
+      # go on; only finished, self-checked files reach work/.
+      - name: Build terrain rasters
+        continue-on-error: true   # a failure here leaves fewer files; publish.py --terrain-only fails when there is none
+        run: |
+          DEADLINE=$((JOB_START + 300 * 60))
+          printf '| Country | Seconds | Bytes | Peak RSS (MB) | Result |\n|---|---|---|---|---|\n' > terrain.md
+          mkdir -p work/terrain
+          export GDAL="docker run --rm --init -u $(id -u):$(id -g) -v $PWD:$PWD $GDAL_IMAGE"
+          while read -r ISO; do
+            echo "::group::terrain $ISO"
+            START=$SECONDS
+            LEFT=$((DEADLINE - $(date +%s)))
+            OUT=work/terrain/$ISO
+            FILE=terrain-$ISO-$BUILD.pmtiles
+            RESULT="failed (no output file)"
+            if [ "$LEFT" -le 300 ]; then
+              RESULT="not built: 300 min after the job start"
+            elif timeout -k 60 "$LEFT" /usr/bin/time -v -o "work/terrain/time-$ISO.txt" \
+                python scripts/build_terrain.py --pbf "pbf/$ISO.osm.pbf" --iso "$ISO" --dem dem/*.tif --out "$OUT" \
+                  --build "$BUILD" --tile-size 256 --strip-mb 300 < /dev/null; then
+              mv "$OUT/$FILE" work/ && RESULT=ok
+            else
+              RESULT="failed (exit $?; 124 = time budget)"
+            fi
+            RSS=$(awk -F': ' '/Maximum resident/ {printf "%d", $2 / 1024}' "work/terrain/time-$ISO.txt" 2>/dev/null || true)
+            BYTES=$(stat -c %s "work/$FILE" 2>/dev/null || echo -)
+            echo "| $ISO | $((SECONDS - START)) | $BYTES | ${RSS:--} | $RESULT |" | tee -a terrain.md
+            rm -rf "$OUT" "pbf/$ISO.osm.pbf"   # intermediate rasters, strip extracts and the extract (disk)
+            echo "::endgroup::"
+          done < order.txt
+          echo "Free disk: $(df -h . | awk 'NR == 2 {print $4}')" | tee -a terrain.md
+
+      - name: Write files.terrain into the manifest
+        # --previous: manifest.json on main now (weekly.yml may have committed while this run waited). Only files.terrain
+        # changes: the countries built here get their new file, the others keep their previous entry.
+        run: |
+          git fetch -q origin main && git show FETCH_HEAD:manifest.json > work/previous-manifest.json
+          python scripts/publish.py --terrain-only --work work --build "$BUILD" --repo "${{ github.repository }}" --tag "$TAG" --previous work/previous-manifest.json
+          python scripts/tile_stats.py work/terrain-*-"$BUILD".pmtiles
+
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo "## Terrain rasters (256 px): snapshot ${DATE:-?}, build $BUILD, $GDAL_IMAGE"
+            echo "Runner: $(nproc) CPUs, $(free -g | awk '/Mem:/ {print $2}') GB RAM"
+            echo
+            cat terrain.md 2>/dev/null || true
+          } | tee -a "$GITHUB_STEP_SUMMARY"   # also in the log: gh cannot read job summaries
+
+      # Releases only from main and never in a dry run: a release changes what installed apps show.
+      - name: Publish release (new tag and file names every build, never overwritten)
+        if: ${{ !inputs.dry_run && github.ref == 'refs/heads/main' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" work/terrain-*-"$BUILD".pmtiles \
+            --title "Terrain $BUILD" \
+            --notes "Terrain classes and slope for off-trail shortcuts, one file per country (countries whose build failed keep their previous file in manifest.json). Built from OpenStreetMap data (Geofabrik snapshot $DATE), © OpenStreetMap contributors, licensed under ODbL 1.0 (see DATA-LICENSE.md), and elevation data produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30. Copernicus DEM licence: licenses/Copernicus-DEM-GLO-30.md."
+
+      - name: Commit manifest.json (files.terrain only)
+        if: ${{ !inputs.dry_run && github.ref == 'refs/heads/main' }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git pull -q --rebase origin main   # the checkout is the trigger commit; work/manifest.json was made from main now
+          cp work/manifest.json manifest.json
+          git add manifest.json
+          git commit -m "Terrain build $BUILD"
+          git push origin HEAD:main
