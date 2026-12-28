@@ -69,17 +69,26 @@ jobs:
             -Z11 -z13 -d13 -x osm_id --coalesce --reorder --drop-smallest-as-needed --force work/all.bike-lanes.geojsonseq  # same flags as weekly.yml
           python tests/make_rd5.py work/rd5/E15_N45.rd5  # files.routing (weekly.yml passes the BRouter rd5 files)
           python scripts/search_index.py work work test  # files.search: search-HU-test and search-XX-test (XX not in the manifest)
-          # files.terrain: one-tile terrain files written by build_terrain's writer (the terrain job builds real ones);
-          # XX has no stats, so the manifest must leave it out
+          # files.terrain carry-over (terrain.yml): the manifest on main has HU and SK from an older terrain build; the data
+          # build keeps both unchanged. Then terrain.yml's publish (--terrain-only) on that manifest with one-tile files of
+          # build t1 written by build_terrain's writer (the terrain job builds real ones): HU is new, SK "failed" and keeps
+          # its old entry, XX is not a region and stays out; nothing else in the manifest changes (check_fixture.py)
           python - <<'PY'
-          import gzip, sys
+          import gzip, json, os, sys
           sys.path.insert(0, "scripts")
           from build_terrain import tile_id, write_pmtiles
+          old = lambda iso: {"name": f"terrain-{iso}-old.pmtiles", "url": f"https://example.org/terrain-old/terrain-{iso}-old.pmtiles",
+                             "bytes": 1, "sha256": "0" * 64}
+          with open("work/previous-manifest.json", "w") as f:
+              json.dump({"regions": ["HU"], "files": {"terrain": {"schema": 1, "tile_size": 256,
+                                                                  "countries": {"HU": old("HU"), "SK": old("SK")}}}}, f)
+          os.makedirs("work/tr")
           for iso in ("HU", "XX"):
-              write_pmtiles(f"work/terrain-{iso}-test.pmtiles", {tile_id(12, 2264, 1431): gzip.compress(bytes(256 * 256), 9, mtime=0)},
-                            {"format_version": 1, "tile_size": 256, "iso": iso, "build": "test"}, (19.0, 47.49, 19.06, 47.54))
+              write_pmtiles(f"work/tr/terrain-{iso}-t1.pmtiles", {tile_id(12, 2264, 1431): gzip.compress(bytes(256 * 256), 9, mtime=0)},
+                            {"format_version": 1, "tile_size": 256, "iso": iso, "build": "t1"}, (19.0, 47.49, 19.06, 47.54))
           PY
-          python scripts/publish.py --work work --build test --repo "${{ github.repository }}" --tag data-test --rd5 work/rd5
+          python scripts/publish.py --work work --build test --repo "${{ github.repository }}" --tag data-test --rd5 work/rd5 --previous work/previous-manifest.json
+          python scripts/publish.py --terrain-only --work work/tr --build t1 --repo "${{ github.repository }}" --tag terrain-t1 --previous work/manifest.json
           python tests/check_fixture.py work
 
       - name: rd5 stub list (check_rd5.py --stubs as build_rd5.sh calls it)
