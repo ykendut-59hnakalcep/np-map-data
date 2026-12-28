@@ -84,3 +84,42 @@ jobs:
 
       - name: Route tile variants (weekly.yml route_variants; checks the script on the fixture)
         run: bash scripts/route_variants.sh work/all.routes.geojsonseq work/variants
+
+  terrain:
+    # Terrain-class raster (scripts/build_terrain.py) on a synthetic OSM file and DEM; GDAL from the pinned image of
+    # .github/actions/rd5-tools (one pin for the repo)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: GDAL image
+        run: |
+          GDAL_IMAGE=$(sed -n 's/^ *GDAL_IMAGE=//p' .github/actions/rd5-tools/action.yml)
+          test -n "$GDAL_IMAGE"
+          docker pull -q "$GDAL_IMAGE"
+          echo "GDAL_IMAGE=$GDAL_IMAGE" >> "$GITHUB_ENV"
+
+      - name: Build the fixture raster (512 px twice: same input, same output; 256 px) and check
+        run: |
+          mkdir -p work
+          python tests/make_terrain_fixture.py work/tf.osm work/tf-dem.asc
+          export GDAL="docker run --rm -u $(id -u):$(id -g) -v $PWD/work:$PWD/work $GDAL_IMAGE"
+          for run in t1 t2; do
+            python scripts/build_terrain.py --pbf work/tf.osm --iso HU --dem work/tf-dem.asc --out work/$run --build test
+          done
+          cmp work/t1/terrain-HU-test.pmtiles work/t2/terrain-HU-test.pmtiles
+          python tests/check_terrain.py work/t1/terrain-HU-test.pmtiles 512
+          python scripts/build_terrain.py --pbf work/tf.osm --iso HU --dem work/tf-dem.asc --out work/t3 --build test --tile-size 256
+          python tests/check_terrain.py work/t3/terrain-HU-test.pmtiles 256
