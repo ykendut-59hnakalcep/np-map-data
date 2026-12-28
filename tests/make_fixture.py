@@ -94,5 +94,9 @@ node(21.5, 47.5, {"place": "village", "name": "Outside"})                       
 rid[0] += 1
 rels.append(f'<relation id="{rid[0]}" version="1"><member type="r" ref="10" role=""/><member type="r" ref="{rid[0]}" role=""/>'
             '<tag k="type" v="route_master"/><tag k="route_master" v="hiking"/><tag k="name" v="Master H"/></relation>')
+# Sea east of 20.9: a coastline of two ways going north (land on the left), beyond the country at both ends
+coast_mid = node(20.9, 47.5)
+way([node(20.9, 46.9), coast_mid], {"natural": "coastline"})
+way([coast_mid, node(20.9, 48.1)], {"natural": "coastline"})
 with open(sys.argv[1], "w", encoding="utf-8") as f:
     f.write('<?xml version="1.0" encoding="UTF-8"?><osm version="0.6">' + "".join(nodes + ways + rels) + "</osm>")

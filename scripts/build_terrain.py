@@ -28,7 +28,7 @@ import osmium
 import shapely
 from pyproj import Geod, Transformer
 
-from build_region import number
+from build_region import number, sea_polygons
 from tile_stats import tiles as read_tiles, zxy
 
 ZOOM = 12
@@ -379,52 +379,6 @@ def crossing_pieces(ways, obstacles, radius):
     print(f"crossings: {int(point.sum())} crossing points, {sum(len(w) >= 2 for w in groups.values())} split-way points",
           file=sys.stderr)
     return pieces
-
-
-def sea_polygons(country, coast):
-    """Parts of the country polygon (EPSG:3857) on the water side of the coastline lines: the faces of the country
-    boundary noded with the coastline; a face is sea when more probe points 1 cm right of a coastline segment (OSM:
-    land on the left) than left of one fall in it. Returns (sea polygons, number of faces with probes of both sides:
-    broken or unclosed coastline)."""
-    if not len(coast):
-        return np.empty(0, dtype=object), 0
-    inside = shapely.intersection(coast, country)
-    edges = shapely.union_all(np.concatenate([[shapely.boundary(country)], inside]))  # noded linework
-    faces = shapely.get_parts(shapely.polygonize(shapely.get_parts(edges)))
-    # one probe pair per coastline segment, at the middle of its part inside the country
-    xy, line = shapely.get_coordinates(coast, return_index=True)
-    same = line[1:] == line[:-1]
-    a, b = xy[:-1][same], xy[1:][same]
-    d = b - a
-    length = np.hypot(d[:, 0], d[:, 1])
-    a, b, d, length = a[length > 0], b[length > 0], d[length > 0], length[length > 0]
-    left = np.column_stack([-d[:, 1], d[:, 0]]) / length[:, None] * 0.01  # 1 cm to the land side
-    segs = shapely.linestrings(np.stack([a, b], axis=1))
-    shapely.prepare(country)
-    whole = shapely.contains_properly(country, segs)
-    cut = np.flatnonzero(~whole & shapely.intersects(country, segs))  # crossing the border: few, so intersect those only
-    parts, of = shapely.get_parts(shapely.intersection(segs[cut], country), return_index=True)
-    line_part = (shapely.get_type_id(parts) == 1) & (shapely.length(parts) > 0.1)
-    mid = np.concatenate([(a[whole] + b[whole]) / 2,
-                          shapely.get_coordinates(shapely.line_interpolate_point(parts[line_part], 0.5, normalized=True))])
-    left = np.concatenate([left[whole], left[cut[of[line_part]]]])
-    tree = shapely.STRtree(faces)
-    land = np.bincount(tree.query(shapely.points(mid + left), predicate="within")[1], minlength=len(faces))
-    water = np.bincount(tree.query(shapely.points(mid - left), predicate="within")[1], minlength=len(faces))
-    return faces[water > land], int(((water > 0) & (land > 0)).sum())
-
-
-# 10 x 10 box cut by a coastline from (12, 4) to (4, 12) going north-west (both segment middles lie on the border):
-# land (left) south-west, sea the north-east triangle (6, 10)-(10, 10)-(10, 6)
-_s, _m = sea_polygons(shapely.box(0, 0, 10, 10), np.array([shapely.LineString([(12, 4), (8, 8), (4, 12)])]))
-assert len(_s) == 1 and _m == 0 and abs(shapely.area(_s[0]) - 8) < 1e-9 and shapely.contains_xy(_s[0], 9, 9)
-# island (counter-clockwise ring: land inside), so the rest of the box is sea
-_s, _m = sea_polygons(shapely.box(0, 0, 10, 10), np.array([shapely.LineString([(3, 3), (6, 3), (6, 6), (3, 6), (3, 3)])]))
-assert len(_s) == 1 and _m == 0 and abs(shapely.area(_s[0]) - 91) < 1e-9
-# clockwise ring: water inside (a sea inlet closed as a ring)
-_s, _m = sea_polygons(shapely.box(0, 0, 10, 10), np.array([shapely.LineString([(3, 3), (3, 6), (6, 6), (6, 3), (3, 3)])]))
-assert len(_s) == 1 and abs(shapely.area(_s[0]) - 9) < 1e-9
-assert len(sea_polygons(shapely.box(0, 0, 10, 10), np.empty(0, dtype=object))[0]) == 0
 
 
 def gdal(*args):
