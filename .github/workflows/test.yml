@@ -48,7 +48,7 @@ jobs:
           python scripts/build_region.py --pbf work/fx.osm --iso HU --subdivision-admin-level 6 --out work
           python tests/check_fixture.py work
 
-      - name: Merge (areas twice, routes and search rows with a neighbouring region XX, as at a border), PMTiles (cycling too), search files, manifest with routing, check
+      - name: Merge (areas twice, routes and search rows with a neighbouring region XX, as at a border), PMTiles (cycling too), search files, manifest with routing and terrain, check
         run: |
           python scripts/merge_features.py work/all.geojsonseq work/HU-features.geojsonseq work/HU-features.geojsonseq
           python tests/make_border.py work
@@ -69,6 +69,16 @@ jobs:
             -Z11 -z13 -d13 -x osm_id --coalesce --reorder --drop-smallest-as-needed --force work/all.bike-lanes.geojsonseq  # same flags as weekly.yml
           python tests/make_rd5.py work/rd5/E15_N45.rd5  # files.routing (weekly.yml passes the BRouter rd5 files)
           python scripts/search_index.py work work test  # files.search: search-HU-test and search-XX-test (XX not in the manifest)
+          # files.terrain: one-tile terrain files written by build_terrain's writer (the terrain job builds real ones);
+          # XX has no stats, so the manifest must leave it out
+          python - <<'PY'
+          import gzip, sys
+          sys.path.insert(0, "scripts")
+          from build_terrain import tile_id, write_pmtiles
+          for iso in ("HU", "XX"):
+              write_pmtiles(f"work/terrain-{iso}-test.pmtiles", {tile_id(12, 2264, 1431): gzip.compress(bytes(256 * 256), 9, mtime=0)},
+                            {"format_version": 1, "tile_size": 256, "iso": iso, "build": "test"}, (19.0, 47.49, 19.06, 47.54))
+          PY
           python scripts/publish.py --work work --build test --repo "${{ github.repository }}" --tag data-test --rd5 work/rd5
           python tests/check_fixture.py work
 
@@ -89,7 +99,7 @@ jobs:
     # Terrain-class raster (scripts/build_terrain.py) on a synthetic OSM file and DEM; GDAL from the pinned image of
     # .github/actions/rd5-tools (one pin for the repo)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30   # rd5-tools builds BRouter (~3 min) before the fixture builds
     defaults:
       run:
         shell: bash
@@ -104,17 +114,13 @@ jobs:
       - name: Install Python dependencies
         run: pip install -r requirements.txt
 
-      - name: GDAL image
-        run: |
-          GDAL_IMAGE=$(sed -n 's/^ *GDAL_IMAGE=//p' .github/actions/rd5-tools/action.yml)
-          test -n "$GDAL_IMAGE"
-          docker pull -q "$GDAL_IMAGE"
-          echo "GDAL_IMAGE=$GDAL_IMAGE" >> "$GITHUB_ENV"
+      # GDAL image and osmium-tool (the strip build below) at the pins weekly.yml uses
+      - uses: ./.github/actions/rd5-tools
 
       - name: Shell syntax (build_rd5.sh calls dem_download.sh; the rd5 build itself runs only in rd5-dry-run.yml and weekly.yml)
         run: for f in scripts/build_rd5.sh scripts/dem_download.sh scripts/check_rd5_routes.sh scripts/geofabrik_snapshot.sh; do bash -n "$f"; done
 
-      - name: Build the fixture raster (512 px twice for same input, same output; 256 px) and check
+      - name: Build the fixture raster (512 px twice for same input, same output; 256 px; 256 px in two strips = same file) and check
         run: |
           mkdir -p work
           python tests/make_terrain_fixture.py work/tf.osm work/tf-dem.asc
@@ -126,3 +132,8 @@ jobs:
           python tests/check_terrain.py work/t1/terrain-HU-test.pmtiles 512
           python scripts/build_terrain.py --pbf work/tf.osm --iso HU --dem work/tf-dem.asc --out work/t3 --build test --tile-size 256
           python tests/check_terrain.py work/t3/terrain-HU-test.pmtiles 256
+          # --strip-mb far below the file size: one strip per tile row (2), each from its own osmium extract, as weekly.yml
+          # builds the large countries
+          python scripts/build_terrain.py --pbf work/tf.osm --iso HU --dem work/tf-dem.asc --out work/t4 --build test --tile-size 256 --strip-mb 0.001 2>&1 | tee work/t4.log
+          grep -q "strip 2/2" work/t4.log
+          cmp work/t3/terrain-HU-test.pmtiles work/t4/terrain-HU-test.pmtiles

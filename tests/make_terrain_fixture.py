@@ -83,6 +83,11 @@ way([(19.030, 47.532), level_crossing, (19.030, 47.536)], {"highway": "unclassif
 way([(19.050, 47.525), (19.050, 47.538)], {"highway": "motorway"})
 way([(19.047, 47.530), (19.053, 47.530)], {"highway": "residential", "bridge": "yes", "layer": "1"})
 way([(19.010, 47.5365), (19.020, 47.5365)], {"aeroway": "runway"})
+# Sea in the north-east corner (the country polygon includes it, as territorial waters do): a coastline of two ways
+# going west then north-west from outside the east edge to outside the north edge, land on its left (south-west)
+coast_mid = node(19.0545, 47.5362)
+way([(19.059, 47.5352), coast_mid], {"natural": "coastline"})
+way([coast_mid, (19.0535, 47.5390)], {"natural": "coastline"})
 
 with open(sys.argv[1], "w", encoding="utf-8") as f:
     f.write('<?xml version="1.0" encoding="UTF-8"?><osm version="0.6">' + "".join(nodes + ways + rels) + "</osm>")
