@@ -1,8 +1,8 @@
 name: Monthly terrain build
 
 # Terrain-class rasters for off-trail shortcuts (vault decision "2026-12-28 Terrain rasters in their own monthly
-# workflow"; "Data pipeline" § Terrain raster). Landcover and obstacles change slowly, and the nine countries take
-# ~2.5 h (dry run 52266306469), too much for weekly.yml. Builds terrain-<ISO>-<BUILD>.pmtiles for every region from
+# workflow"; "Data pipeline" § Terrain raster). Landcover and obstacles change slowly, and eight countries took
+# 2h20m in dry run 52266306469 and DE (cut after 37 min) is not yet measured, too much for weekly.yml. Builds terrain-<ISO>-<BUILD>.pmtiles for every region from
 # its own Geofabrik download and the GLO-30 tiles, publishes them as release data-terrain-<BUILD> (never overwritten;
 # app 0.27.0 accepts data-* release URLs only) and
 # rewrites only files.terrain of manifest.json on main (scripts/publish.py --terrain-only). A country that fails or
