@@ -1,0 +1,109 @@
+name: Measure large countries
+
+# Roadmap step 9 (vault "30 - Research/2026-12-29 Measuring whole-world data", gap G5): time, memory, disk and file sizes of
+# parks, statistics and hiking routes for large countries, with the weekly build's scripts. Tables only: no release, no
+# manifest change, no map data kept.
+# GitHub starts workflow_dispatch only for a workflow that is on main. Until then a tag starts it from any branch, and only
+# a tag (a push to the branch never does): measure-large-<ISO codes>-<number>, e.g. measure-large-BR-RU-CA-US-1.
+on:
+  workflow_dispatch:
+    inputs:
+      countries:
+        description: "Of BR, RU, CA, US (large) and HU (quick check of this workflow)"
+        type: string
+        default: "BR,RU,CA,US"
+  push:
+    tags: ["measure-large-*"]
+
+permissions:
+  contents: read
+
+concurrency:   # its own group: never blocks or waits for "data-build"
+  group: measure-large
+  cancel-in-progress: false
+
+env:
+  TIPPECANOE_VERSION: "2.79.0"   # same as weekly.yml; BSD-2-Clause, pipeline only
+  USER_AGENT: "np-map-data-pipeline/1 (+https://github.com/${{ github.repository }})"
+
+jobs:
+  countries:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.list.outputs.matrix }}
+    steps:
+      - id: list
+        env:
+          WANTED: ${{ inputs.countries || github.ref_name }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, re, sys
+          paths = {"HU": ("europe/hungary", 6), "BR": ("south-america/brazil", 0), "RU": ("russia", 0),
+                   "CA": ("north-america/canada", 0), "US": ("north-america/us", 0)}   # level 0 = lowest with ISO 3166-2 codes
+          wanted = re.findall(r"\w+", re.sub(r"^measure-large-|-\d+$", "", os.environ["WANTED"]))   # a mistyped code fails
+          if not wanted or set(wanted) - set(paths):
+              sys.exit(f"unknown countries: {wanted}, known: {list(paths)}")
+          print("matrix=" + json.dumps([{"iso": i, "path": p, "level": l} for i, (p, l) in paths.items() if i in wanted]))
+          PY
+
+  measure:
+    needs: countries
+    runs-on: ubuntu-latest
+    timeout-minutes: 338
+    strategy:
+      fail-fast: false
+      max-parallel: 2   # Geofabrik: at most two downloads at a time, one per country
+      matrix:
+        country: ${{ fromJSON(needs.countries.outputs.matrix) }}
+    name: measure ${{ matrix.country.iso }}
+    steps:
+      - run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Cache tippecanoe
+        id: tc-cache
+        uses: actions/cache@v6.1.0
+        with:
+          path: ~/tippecanoe
+          key: tippecanoe-${{ env.TIPPECANOE_VERSION }}-${{ runner.os }}
+
+      - name: Build tippecanoe
+        if: steps.tc-cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update && sudo apt-get install -y libsqlite3-dev zlib1g-dev
+          git clone --depth 1 --branch "$TIPPECANOE_VERSION" https://github.com/felt/tippecanoe.git /tmp/tc
+          make -C /tmp/tc -j"$(nproc)"
+          mkdir -p ~/tippecanoe && cp /tmp/tc/tippecanoe /tmp/tc/tile-join ~/tippecanoe/
+
+      - name: Runner, and more disk when it has less than usual
+        # 84-87 GB were free in earlier runs; the largest extract (US, 12.4 GB) needs about 50 GB with its temporary files
+        run: |
+          if [ "$(df --output=avail -BG . | tail -1 | tr -dc 0-9)" -lt 60 ]; then
+            sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          fi
+          nproc; free -m; df -h . /tmp
+
+      - name: Measure
+        run: bash scripts/measure_large.sh "${{ matrix.country.iso }}" "${{ matrix.country.path }}" "${{ matrix.country.level }}"
+
+      - name: Job summary
+        if: always()
+        run: cat measure/*.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: measure-${{ matrix.country.iso }}-run${{ github.run_number }}
+          path: measure/*.json*
+          if-no-files-found: error
+          retention-days: 90

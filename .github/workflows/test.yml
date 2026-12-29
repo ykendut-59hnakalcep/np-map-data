@@ -140,6 +140,28 @@ jobs:
       - name: Route tile variants (weekly.yml route_variants; checks the script on the fixture)
         run: bash scripts/route_variants.sh work/all.routes.geojsonseq work/variants
 
+      - name: Measurement of large countries (measure_large.sh on the fixture; runs the PMTiles steps of weekly.yml by name)
+        # in its own folder: the PMTiles steps read work/*-features.geojsonseq
+        run: |
+          mkdir -p work/ml/pbf && cp -r scripts config .github work/ml/
+          python - <<'PY'
+          import osmium
+          with osmium.SimpleWriter("work/ml/pbf/HU.osm.pbf") as w:
+              for o in osmium.FileProcessor("work/fx.osm"):
+                  w.add(o)
+          PY
+          cd work/ml
+          JOB_START=$(date +%s) USER_AGENT=none bash scripts/measure_large.sh HU europe/hungary 6
+          python - <<'PY'
+          import json
+          r = json.load(open("measure/HU.json"))
+          assert [(s["step"], s["exit"]) for s in r["steps"]] == [(n, 0) for n in ("region", "protected-areas", "routes", "files", "sea")], r["steps"]
+          assert (r["areas"], r["areas_counted"], r["routes"], r["regions"]) == (4, 3, 10, 3), r
+          assert all(r["pmtiles"][n]["bytes"] and not r["pmtiles"][n]["features_or_detail_dropped"] for n in ("protected-areas", "routes")), r["pmtiles"]
+          assert "1 sea polygons" in r["steps"][-1]["log"][-1][1], r["steps"][-1]["log"]
+          PY
+          python scripts/measure_large.py estimate measure/HU.json
+
   terrain:
     # Terrain-class raster (scripts/build_terrain.py) on a synthetic OSM file and DEM; GDAL from the pinned image of
     # .github/actions/rd5-tools (one pin for the repo)

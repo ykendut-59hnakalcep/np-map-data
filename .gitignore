@@ -3,3 +3,4 @@ pbf/
 regions.txt
 __pycache__/
 fx.osm
+measure/
