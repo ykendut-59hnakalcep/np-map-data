@@ -66,6 +66,8 @@ Measure without publishing: `gh workflow run weekly.yml --ref <branch> -f dry_ru
 
 Boundaries: `config/units.json` lists the ISO 3166-2 units every country must have (from our own earlier builds). `build_region.py` stops when one is missing (its statistics would be wrong), uses the union of the units when only the country boundary is missing, and prints every boundary it could not read with the reason. A country without an entry is not checked: its first run prints the list to add.
 
+Trial build of Europe (43 more countries and territories than the weekly nine, without search, cycling and routing): `.github/workflows/trial-europe.yml` runs `scripts/trial_europe.sh` with `config/trial-europe.json`, one job per group of countries and one merge job; no release, no manifest change. Started by a tag: `trial-europe-<n>`, or `trial-europe-MT-LU-<n>` for only these countries.
+
 Measure large countries (BR, RU, CA, US): `.github/workflows/measure-large.yml` runs `scripts/measure_large.sh` per country with the weekly scripts and keeps only tables (time, memory, disk, sizes); no release, no manifest change. `AREA_FILTER=config/areas-low-zoom.json` tries other tippecanoe settings for the areas (trial only, `weekly.yml` does not use it). Started by a tag `measure-large-<ISO codes>-<number>`, e.g. `measure-large-BR-RU-CA-US-1`, or manually once it is on `main`.
 
 ## Routing data

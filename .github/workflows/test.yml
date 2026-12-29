@@ -195,6 +195,11 @@ jobs:
           assert publish.without_search() == set(), publish.without_search()   # the weekly build's countries
           PY
 
+      - name: Trial build Europe (trial_europe.sh on copies of the fixture; two jobs, a broken and a lost country)
+        run: |
+          mkdir -p work/te && cp -r scripts config .github work/te/
+          cd work/te && python ../../tests/check_trial.py ../fx.osm
+
       - name: Measurement of large countries (measure_large.sh on the fixture; runs the PMTiles steps of weekly.yml by name)
         # in its own folder: the PMTiles steps read work/*-features.geojsonseq
         run: |

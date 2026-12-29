@@ -1,0 +1,123 @@
+name: Trial build Europe
+
+# Roadmap step 9 (vault "10 - Decisions/2026-12-29 Repairs for whole-world data"): parks, statistics, regions and hiking
+# routes of the rest of Europe with the nine weekly countries, split into country jobs and one merge job. A trial: no release,
+# no commit, no manifest change; tables and one parks file stay as artifacts for 7 days.
+# Started only by a tag, from any branch: trial-europe-<n> (all), trial-europe-MT-LU-<n> (only these, to test the workflow).
+on:
+  push:
+    tags: ["trial-europe-*"]
+
+defaults:
+  run:
+    shell: bash   # with pipefail
+
+permissions:
+  contents: read
+
+concurrency:   # its own group: never blocks or waits for "data-build"
+  group: trial-europe
+  cancel-in-progress: false
+
+env:
+  TIPPECANOE_VERSION: "2.79.0"   # same as weekly.yml; BSD-2-Clause, pipeline only
+  USER_AGENT: "np-map-data-pipeline/1 (+https://github.com/${{ github.repository }})"
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60   # geofabrik_snapshot.sh waits up to 7 min for a file when the server does not answer
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      isos: ${{ steps.plan.outputs.isos }}
+      date: ${{ steps.date.outputs.date }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - id: plan
+        run: python3 scripts/trial_europe.py plan "$GITHUB_REF_NAME" extracts.txt | tee -a "$GITHUB_OUTPUT"
+      - id: date   # one date for every extract
+        run: |
+          DATE=$(scripts/geofabrik_snapshot.sh extracts.txt)
+          echo "date=$DATE" | tee -a "$GITHUB_OUTPUT"
+
+  countries:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 338
+    strategy:
+      fail-fast: false
+      max-parallel: 2   # Geofabrik: at most two downloads at a time; each file is in one job only
+      matrix:
+        job: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: ${{ matrix.job.isos }}
+    steps:
+      - run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+      - name: Build the countries
+        env:
+          DATE: ${{ needs.plan.outputs.date }}
+          ISOS: ${{ matrix.job.isos }}
+          PART: part-${{ matrix.job.part }}.tar.xz
+        run: bash scripts/trial_europe.sh countries "$ISOS" "$PART"
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: trial-part-${{ matrix.job.part }}
+          path: part-*.tar.xz
+          compression-level: 0
+          retention-days: 1
+
+  merge:
+    needs: [plan, countries]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}   # a lost country job must not lose the others
+    runs-on: ubuntu-latest
+    timeout-minutes: 338
+    steps:
+      - run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+      - name: Cache tippecanoe
+        id: tc-cache
+        uses: actions/cache@v6.1.0
+        with:
+          path: ~/tippecanoe
+          key: tippecanoe-${{ env.TIPPECANOE_VERSION }}-${{ runner.os }}
+      - name: Build tippecanoe
+        if: steps.tc-cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update && sudo apt-get install -y libsqlite3-dev zlib1g-dev
+          git clone --depth 1 --branch "$TIPPECANOE_VERSION" https://github.com/felt/tippecanoe.git /tmp/tc
+          make -C /tmp/tc -j"$(nproc)"
+          mkdir -p ~/tippecanoe && cp /tmp/tc/tippecanoe /tmp/tc/tile-join ~/tippecanoe/
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: trial-part-*
+          path: parts
+          merge-multiple: true
+      - name: Merge
+        env:
+          ISOS: ${{ needs.plan.outputs.isos }}
+        run: ls -l parts && bash scripts/trial_europe.sh merge "$ISOS" parts/*.tar.xz
+      - name: Job summary, and what may leave the job (tables and the parks file; no manifest)
+        if: always()
+        run: |
+          cat measure/trial.md >> "$GITHUB_STEP_SUMMARY"
+          mkdir -p result && cp DATA-LICENSE.md measure/trial.md measure/trial.json result/
+          cp work/protected-areas-trial.pmtiles result/
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: trial-europe-result
+          path: result/
+          retention-days: 7
