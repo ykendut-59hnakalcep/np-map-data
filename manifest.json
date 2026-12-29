@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "build": "20261228-36",
-  "tag": "data-20261228-36",
-  "created": "2026-12-28T21:26:32Z",
+  "build": "20261229-37",
+  "tag": "data-20261229-37",
+  "created": "2026-12-29T07:27:51Z",
   "regions": [
     "AT",
     "CZ",
@@ -16,105 +16,105 @@
   ],
   "files": {
     "protected_areas": {
-      "name": "protected-areas-20261228-36.pmtiles",
-      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261228-36/protected-areas-20261228-36.pmtiles",
-      "bytes": 25426478,
-      "sha256": "bc248969115850d98233d54b93e5bab0c1fff1e1c875f72017642f5f882cac5b",
+      "name": "protected-areas-20261229-37.pmtiles",
+      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261229-37/protected-areas-20261229-37.pmtiles",
+      "bytes": 28621691,
+      "sha256": "004734e5ef5d0729d4f228a9af66c5d765d334769e9fc8314888f39b26eedc65",
       "source_layer": "protected_areas"
     },
     "stats": {
-      "name": "stats-20261228-36.json",
-      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261228-36/stats-20261228-36.json",
-      "bytes": 245223,
-      "sha256": "4eef89ef836508c9fdd7b0078f70a8239d11cfc1ed9826028289379e94b0660e"
+      "name": "stats-20261229-37.json",
+      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261229-37/stats-20261229-37.json",
+      "bytes": 245482,
+      "sha256": "db73fd69492cb47ccce1f7592a5c9b9d90699e9344d6a8db750077029cfcf9ce"
     },
     "routes": {
-      "name": "routes-20261228-36.pmtiles",
-      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261228-36/routes-20261228-36.pmtiles",
-      "bytes": 143989577,
-      "sha256": "a333572c8ee9c8e40e65ca686c14881d3212047a421a84292563770f8932909b",
+      "name": "routes-20261229-37.pmtiles",
+      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261229-37/routes-20261229-37.pmtiles",
+      "bytes": 144044777,
+      "sha256": "1216d5221fc118f668f1dba628f7e4c4d4fae54b2278632e506b20eecbc61fa1",
       "source_layer": "routes"
     },
     "cycling": {
-      "name": "cycling-20261228-36.pmtiles",
-      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261228-36/cycling-20261228-36.pmtiles",
-      "bytes": 112870375,
-      "sha256": "c9e13001fdd8928320dd5f1f3a982cb5a12f1df878043c23c80267af24e1ac09",
+      "name": "cycling-20261229-37.pmtiles",
+      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261229-37/cycling-20261229-37.pmtiles",
+      "bytes": 112883107,
+      "sha256": "276e972a29c3a0dee67002495bd28d12d49663fc65a5342cbba39729b724aed9",
       "source_layer": "cycling"
     },
     "bike_lanes": {
-      "name": "bike-lanes-20261228-36.pmtiles",
-      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261228-36/bike-lanes-20261228-36.pmtiles",
-      "bytes": 8278443,
-      "sha256": "da4695bbc36abb56c46ad0f697f368d04782bd6a5f5ed72fec064017e6ee0f28",
+      "name": "bike-lanes-20261229-37.pmtiles",
+      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261229-37/bike-lanes-20261229-37.pmtiles",
+      "bytes": 8277971,
+      "sha256": "558ce4e71462b5cb10f8c2c85f545546c53a29155ff61bdcd0b647713bf38b9f",
       "source_layer": "bike_lanes"
     },
     "regions": {
-      "name": "regions-20261228-36.json",
-      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261228-36/regions-20261228-36.json",
+      "name": "regions-20261229-37.json",
+      "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261229-37/regions-20261229-37.json",
       "bytes": 99368,
-      "sha256": "bd77ad1d69b0dbf0ef735b019dc3091a46f88e255ec3d778d4ebc429648257a8"
+      "sha256": "d8af3e7e0672dac78e6de6dfdbd5f0a3061379024574584ce5c39b7bbea71b63"
     },
     "routing": {
-      "base_url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261228-36/",
+      "base_url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261229-37/",
       "lookup_version": 11
     },
     "search": {
       "schema": 1,
       "countries": {
         "AT": {
-          "name": "search-AT-20261228-36.sqlite.gz",
-          "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261228-36/search-AT-20261228-36.sqlite.gz",
-          "bytes": 5180538,
-          "sha256": "da3463189bfcf43a2775ed4262e8b0e8f45b0107f2326c40724fa5b8b1402123"
+          "name": "search-AT-20261229-37.sqlite.gz",
+          "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261229-37/search-AT-20261229-37.sqlite.gz",
+          "bytes": 5187424,
+          "sha256": "6764f2568863152f127bbf70604d1b7055e580dbc754172a0f0681a191ee6a3c"
         },
         "CZ": {
-          "name": "search-CZ-20261228-36.sqlite.gz",
-          "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261228-36/search-CZ-20261228-36.sqlite.gz",
-          "bytes": 4418941,
-          "sha256": "6d3cc87c36e416b29d89b5bb0d001fc5137318372805e8fdd7f51cfd0015a911"
+          "name": "search-CZ-20261229-37.sqlite.gz",
+          "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261229-37/search-CZ-20261229-37.sqlite.gz",
+          "bytes": 4446474,
+          "sha256": "913d101f6f1b7993425b5ef4e0c2aa809182a05e07efcfa9db7f2c77f4781c74"
         },
         "DE": {
-          "name": "search-DE-20261228-36.sqlite.gz",
-          "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261228-36/search-DE-20261228-36.sqlite.gz",
-          "bytes": 21154639,
-          "sha256": "c207bc26f14138b9665a690e0f8186d25568c95e0e9ab5b63c85ee3cc7d697bd"
+          "name": "search-DE-20261229-37.sqlite.gz",
+          "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261229-37/search-DE-20261229-37.sqlite.gz",
+          "bytes": 21340970,
+          "sha256": "1ef7b9d0bce8a860cd70538c2c92f064ad439b58638a5935e4218b28b60c3483"
         },
         "HR": {
-          "name": "search-HR-20261228-36.sqlite.gz",
-          "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261228-36/search-HR-20261228-36.sqlite.gz",
-          "bytes": 2382005,
-          "sha256": "12a637236b95929621ed313511bea2746d84181ab4fedde6168675ecd5eac300"
+          "name": "search-HR-20261229-37.sqlite.gz",
+          "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261229-37/search-HR-20261229-37.sqlite.gz",
+          "bytes": 2384514,
+          "sha256": "3376482b0f3c39593fe9e9fe2f16ad13f584f781473492460e728a75adaff593"
         },
         "HU": {
-          "name": "search-HU-20261228-36.sqlite.gz",
-          "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261228-36/search-HU-20261228-36.sqlite.gz",
-          "bytes": 2140517,
-          "sha256": "a53ed27ee0d5fc175559e59234d168b77514b2b608e0230733ee56bb36d95d14"
+          "name": "search-HU-20261229-37.sqlite.gz",
+          "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261229-37/search-HU-20261229-37.sqlite.gz",
+          "bytes": 2153085,
+          "sha256": "3be81b0af98574b4cd63b062f81e088adc61d578cab298353624aeca890c34e0"
         },
         "PL": {
-          "name": "search-PL-20261228-36.sqlite.gz",
-          "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261228-36/search-PL-20261228-36.sqlite.gz",
-          "bytes": 9539264,
-          "sha256": "5866c4f5401641f4b1f3920fc80eec7083181df6922ed3e27136b1a7d8d8c125"
+          "name": "search-PL-20261229-37.sqlite.gz",
+          "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261229-37/search-PL-20261229-37.sqlite.gz",
+          "bytes": 9562904,
+          "sha256": "dd53e7d63de014a6d75100af59990e93446f91e4a729a8e158051f2efd80ade3"
         },
         "RO": {
-          "name": "search-RO-20261228-36.sqlite.gz",
-          "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261228-36/search-RO-20261228-36.sqlite.gz",
-          "bytes": 2493440,
-          "sha256": "5376051fbe7b63731d585f5259a3963fa586ac060680e326f99f576254a8f2da"
+          "name": "search-RO-20261229-37.sqlite.gz",
+          "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261229-37/search-RO-20261229-37.sqlite.gz",
+          "bytes": 2496288,
+          "sha256": "476cd2b1dc06b8b205e015e9afcd486a9827860d4e721d9b4d82a2b5a3a91f67"
         },
         "SI": {
-          "name": "search-SI-20261228-36.sqlite.gz",
-          "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261228-36/search-SI-20261228-36.sqlite.gz",
-          "bytes": 1644027,
-          "sha256": "4482914a5323140b6e1e8959560abea1aea80c66c0136160e5283a994ceeda00"
+          "name": "search-SI-20261229-37.sqlite.gz",
+          "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261229-37/search-SI-20261229-37.sqlite.gz",
+          "bytes": 1645521,
+          "sha256": "d166179ce3908911ba9969641bc47e7a1d2dc664e22c9c30493d8f6d78e9347c"
         },
         "SK": {
-          "name": "search-SK-20261228-36.sqlite.gz",
-          "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261228-36/search-SK-20261228-36.sqlite.gz",
-          "bytes": 2150320,
-          "sha256": "d28509e6c5d96a333f776c6d5ea848bdcabf88d5c42764ab1336a1850189bd56"
+          "name": "search-SK-20261229-37.sqlite.gz",
+          "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261229-37/search-SK-20261229-37.sqlite.gz",
+          "bytes": 2159781,
+          "sha256": "659cf4414e36ec59f3704a0cc7b1e22e368d24912b389534974441fdbc62ef46"
         }
       }
     },
