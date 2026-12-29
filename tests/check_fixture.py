@@ -88,7 +88,7 @@ assert resolve("r0", deep, {"r5": {}}) == ["r5"] and resolve("r0", deep, {"r6": 
 assert [importance({"kind": k, "extra": x, **c}) for k, x, c in (
     (3, {"pop": 1234, "wd": 1}, {}), (10, {"cat": "II", "km2": 1}, {}), (10, {"cat": "V", "km2": 100}, {}),
     (20, {"net": "rwn"}, {"child": True}), (20, {}, {}), (30, {"ele": 1014}, {}), (30, {"ele": 9000}, {}),
-    (1, {"pop": 10 ** 7, "wd": 1}, {}), (47, {}, {}))] == [189, 230, 140, 120, 90, 140, 180, 255, 80]
+    (1, {"pop": 10 ** 7, "wd": 1}, {}), (47, {}, {}), (3, {"pop": -5}, {}))] == [189, 230, 140, 120, 90, 140, 180, 255, 80, 150]
 
 
 def park(osm, bbox, km2, name="Nagy-hegy"):
@@ -452,36 +452,19 @@ if os.path.exists(man_path):
     assert all(sorted(x["bytes"]) == ["bike_lanes", "cycling", "protected_areas", "routes"] for x in rf["regions"])
     print("regions file OK:", [(x["code"], x["bytes"]) for x in rf["regions"]])
 
-# Search files (scripts/search_index.py; the CI test adds region XX from tests/make_border.py). SEARCH_SQL is a copy of
-# the app's query (np-map data/search/SearchRules.kt, vault "71 - Search" §4.2): change both together. Bound as the
-# app binds it (framework rawQuery: strings only), so :n is text here too.
-SEARCH_SQL = """
-SELECT p.rowid, p.*, MIN(CASE WHEN k.key = :q THEN 0
-                              WHEN substr(k.key, 1, :n) = :q THEN 1 ELSE 2 END) AS tier
-FROM keys_fts f JOIN keys k ON k.rowid = f.docid JOIN places p ON p.rowid = k.place
-WHERE keys_fts MATCH :m
-GROUP BY p.rowid ORDER BY tier, p.importance DESC LIMIT 100;
-"""
+# Search files (scripts/search_index.py; the CI test adds region XX from tests/make_border.py), read with the app's query
 from glob import glob  # noqa: E402
+from search_query import hits, open_gz  # noqa: E402
 gzs = sorted(glob(os.path.join(work, "search-*.sqlite.gz")))
 if gzs:
-    import gzip, shutil, sqlite3, tempfile  # noqa: E401
+    import shutil, sqlite3, tempfile  # noqa: E401
     sqlite3.connect(":memory:").execute("CREATE VIRTUAL TABLE t USING fts4(x)")  # the runner's SQLite has FTS4
     build = re.fullmatch(r"search-HU-(.+)\.sqlite\.gz", os.path.basename(gzs[0])).group(1)
     assert [os.path.basename(p) for p in gzs] == [f"search-HU-{build}.sqlite.gz", f"search-XX-{build}.sqlite.gz"], gzs
     tmp = tempfile.mkdtemp()
 
     def open_search(iso):
-        raw = os.path.join(tmp, f"{iso}.sqlite")
-        with gzip.open(os.path.join(work, f"search-{iso}-{build}.sqlite.gz"), "rb") as fi, open(raw, "wb") as fo:
-            shutil.copyfileobj(fi, fo)
-        con = sqlite3.connect(f"file:{raw}?mode=ro", uri=True)
-        con.row_factory = sqlite3.Row
-        return con
-
-    def hits(con, query):
-        q = fold(query)
-        return [dict(r) for r in con.execute(SEARCH_SQL, {"q": q, "n": str(len(q)), "m": " ".join(w + "*" for w in q.split())})]
+        return open_gz(os.path.join(work, f"search-{iso}-{build}.sqlite.gz"), os.path.join(tmp, f"{iso}.sqlite"))
 
     con = open_search("HU")
     assert con.execute("PRAGMA user_version").fetchone()[0] == 1
@@ -531,6 +514,20 @@ if gzs:
         assert re.fullmatch(r"https://github\.com/[^/]+/[^/]+/releases/download/data-[^/]+/search-[A-Z]{2}-[^/]+\.sqlite\.gz", a["url"]), a
         assert a["bytes"] == os.path.getsize(path) <= 64 << 20 and a["sha256"] == sha256(path), a
         print("manifest files.search OK:", se)
+        # files.streets (scripts/street_index.py): the same shape; SK has no new file and keeps its previous entry
+        st_ = man["files"]["streets"]
+        path = os.path.join(work, f"streets-HU-{man['build']}.sqlite.gz")
+        with open(os.path.join(work, "previous-manifest.json"), encoding="utf-8") as f:
+            prev = json.load(f)["files"]["streets"]
+        assert st_ == {"schema": 1, "countries": {
+            "HU": {"name": os.path.basename(path), "url": folder + os.path.basename(path),
+                   "bytes": os.path.getsize(path), "sha256": sha256(path)}, "SK": prev["countries"]["SK"]}}, st_
+        from publish import streets  # noqa: E402
+        assert streets(work, "none", ["HU", "SK"], folder, prev) == prev  # no street file at all: every entry kept
+        assert streets(work, "none", ["HU"], folder, None) is None  # nor a previous entry: no files.streets
+        assert streets(work, "none", ["HU"], folder, {**prev, "schema": 2}) is None  # another schema is not kept
+        assert list(streets(work, man["build"], ["HU"], folder, {**prev, "schema": 2})["countries"]) == ["HU"]
+        print("manifest files.streets OK:", st_)
         # files.terrain (test.yml): the data build carries the previous manifest's entry over unchanged (HU and SK of an
         # older terrain build) ...
         with open(os.path.join(work, "previous-manifest.json"), encoding="utf-8") as f:

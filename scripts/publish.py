@@ -5,7 +5,8 @@ Usage: publish.py --work DIR --build BUILD --repo OWNER/NAME --tag TAG [--previo
 --rd5: BRouter rd5 files to release under their own names (E15_N45.rd5); adds files.routing (base URL, lookup version).
 Expects in DIR: <ISO>-stats.json and <ISO>-regions.json files, protected-areas-<BUILD>.pmtiles, routes-<BUILD>.pmtiles,
 cycling-<BUILD>.pmtiles and bike-lanes-<BUILD>.pmtiles (made by tippecanoe), search-<ISO>-<BUILD>.sqlite.gz for every
-country of the stats (search_index.py; files.search).
+country of the stats (search_index.py; files.search) and, optional, streets-<ISO>-<BUILD>.sqlite.gz (street_index.py;
+files.streets: a country without one keeps its entry of --previous).
 files.terrain is carried over unchanged from --previous: terrain.yml builds the terrain rasters, not weekly.yml.
 Writes in DIR: stats-<BUILD>.json, regions-<BUILD>.json, manifest.json.
 --terrain-only (terrain.yml): DIR holds the terrain-<ISO>-<BUILD>.pmtiles (build_terrain.py) of the countries whose build
@@ -69,11 +70,11 @@ def set_service(path, name, value):
         json.dump(m, f, ensure_ascii=False, indent=2)
 
 
-def previous_terrain(previous):
-    """files.terrain of the committed manifest.json, or None: a data build (weekly.yml) carries it over unchanged."""
+def previous_entry(previous, key):
+    """files.<key> of the committed manifest.json, or None (terrain, streets: what this build did not make is kept)."""
     if previous and os.path.exists(previous):
         with open(previous, encoding="utf-8") as f:
-            return json.load(f).get("files", {}).get("terrain")
+            return json.load(f).get("files", {}).get(key)
     return None
 
 
@@ -133,10 +134,11 @@ def terrain(work, build, isos, asset):
     return {"schema": schema.pop(), "tile_size": size.pop(), "countries": {iso: asset(n) for iso, n in found.items()}}
 
 
-def merge_terrain(old, new):
-    """files.terrain after a terrain build: the new countries win, the others keep their old entry. A change of schema or
-    tile size drops the old entries (one format per manifest: the app reads schema and tile_size once)."""
-    if not old or (new and (old["schema"], old["tile_size"]) != (new["schema"], new["tile_size"])):
+def merge_countries(old, new):
+    """files.terrain or files.streets after a build: the new countries win, the others keep their old entry, whose URL stays
+    valid because releases are never deleted (gap G39). A change of schema or tile size (terrain) drops the old entries
+    (one format per manifest: the app reads schema and tile_size once)."""
+    if not old or (new and (old["schema"], old.get("tile_size")) != (new["schema"], new.get("tile_size"))):
         return new
     if not new:
         return old
@@ -144,24 +146,37 @@ def merge_terrain(old, new):
 
 
 _o = {"schema": 1, "tile_size": 256, "countries": {"SK": "old SK", "HU": "old HU"}}  # self-check on every import
-assert merge_terrain(_o, {**_o, "countries": {"HU": "new HU"}}) == {**_o, "countries": {"HU": "new HU", "SK": "old SK"}}
-assert merge_terrain(_o, None) == _o and merge_terrain(None, _o) == _o and merge_terrain(None, None) is None
-assert merge_terrain(_o, {**_o, "tile_size": 512, "countries": {"HU": 1}}) == {**_o, "tile_size": 512, "countries": {"HU": 1}}
+assert merge_countries(_o, {**_o, "countries": {"HU": "new HU"}}) == {**_o, "countries": {"HU": "new HU", "SK": "old SK"}}
+assert merge_countries(_o, None) == _o and merge_countries(None, _o) == _o and merge_countries(None, None) is None
+assert merge_countries(_o, {**_o, "tile_size": 512, "countries": {"HU": 1}}) == {**_o, "tile_size": 512, "countries": {"HU": 1}}
 
 
 def update_terrain(work, build, base, previous):
-    """--terrain-only (terrain.yml): work/manifest.json = previous with files.terrain merged (merge_terrain), nothing else
+    """--terrain-only (terrain.yml): work/manifest.json = previous with files.terrain merged (merge_countries), nothing else
     changed. Looks for the terrain files of the previous manifest's regions; fails when there is none (no release)."""
     with open(previous, encoding="utf-8") as f:
         m = json.load(f)
     new = terrain(work, build, m["regions"], lambda n: asset(work, base, n))
     assert new, "no terrain file built: manifest unchanged, no release"
-    m["files"]["terrain"] = merge_terrain(m["files"].get("terrain"), new)
+    m["files"]["terrain"] = merge_countries(m["files"].get("terrain"), new)
     kept = sorted(set(m["files"]["terrain"]["countries"]) - set(new["countries"]))
     print(f"terrain: new files for {sorted(new['countries'])}, previous entry kept for {kept}")
     with open(os.path.join(work, "manifest.json"), "w", encoding="utf-8") as f:
         json.dump(m, f, ensure_ascii=False, indent=2)
     print(json.dumps(m["files"]["terrain"], indent=2))
+
+
+def streets(work, build, isos, base, previous):
+    """files.streets, or None without any entry: the street files of this build, else each country's previous entry. Only a
+    previous entry of the current schema is kept."""
+    found = [iso for iso in isos if os.path.exists(os.path.join(work, f"streets-{iso}-{build}.sqlite.gz"))]
+    if previous and previous.get("schema") != SEARCH_SCHEMA:
+        previous = None
+    out = merge_countries(previous, {"schema": SEARCH_SCHEMA, "countries": {
+        iso: asset(work, base, f"streets-{iso}-{build}.sqlite.gz") for iso in found}} if found else None)
+    kept = sorted(set(out["countries"]) - set(found)) if out else []
+    print(f"streets: new files for {found}, previous entry kept for {kept}, none for {[i for i in isos if i not in found and i not in kept]}")
+    return out
 
 
 def routing(rd5_dir, base):
@@ -240,8 +255,13 @@ def main():
     # Offline search (vault "70 - Design/71 - Search" §3.2), additive: one file per country of the stats; a missing one
     # fails the build. schema = the search file schema (PRAGMA user_version), not the manifest schema_version
     files["search"] = {"schema": SEARCH_SCHEMA, "countries": {iso: asset(a.work, base, f"search-{iso}-{a.build}.sqlite.gz") for iso in isos}}
+    # files.streets: the same shape and schema, a file of its own, so apps that only read files.search never see kind 200.
+    # Optional: must never stop a build
+    st = streets(a.work, a.build, isos, base, previous_entry(a.previous, "streets"))
+    if st:
+        files["streets"] = st
     # Terrain rasters (off-trail shortcuts), additive: terrain.yml writes them monthly, a data build keeps them as they are
-    t = previous_terrain(a.previous)
+    t = previous_entry(a.previous, "terrain")
     if t:
         files["terrain"] = t
     manifest = {

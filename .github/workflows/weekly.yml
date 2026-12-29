@@ -32,7 +32,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 340   # GitHub's limit is 360. Fridays took 94-158 min before rd5 (max 210, a manual run); rd5 adds ~60 min (dry run 52266306469: regions 90 min, rd5 40 min). Terrain rasters: terrain.yml, monthly
+    timeout-minutes: 340   # GitHub's limit is 360. Without rd5 it took 51-302 min (49482560638: 302, slow Geofabrik downloads; 49206202935 was cancelled at 340); rd5 adds ~60, streets ~40 (scripts/build_streets.sh skips them after minute 220). Terrain rasters: terrain.yml, monthly
     steps:
       - uses: actions/checkout@v7.0.1
 
@@ -63,6 +63,7 @@ jobs:
         run: |
           BUILD="$(date -u +%Y%m%d)-${{ github.run_number }}"
           echo "BUILD=$BUILD" >> "$GITHUB_ENV"
+          echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"   # time budget of the street files (seconds after the real start)
           echo "TAG=data-$BUILD" >> "$GITHUB_ENV"
 
       - name: Build regions
@@ -148,6 +149,14 @@ jobs:
         # <ISO>-search.jsonl (one row per osm id over borders, superroutes, duplicates, importance); files.search
         run: python scripts/search_index.py work work "$BUILD"
 
+      - name: Make street search files
+        # Optional street files (vault decision "2026-12-29 Street search files"): one per country, files.streets. Reads the
+        # extracts a second time, so it runs before the rd5 build deletes them. Never stops the build: failed or skipped
+        # countries keep their previous entry (publish.py). Prints seconds, bytes and peak memory per country, also in a dry run
+        continue-on-error: true
+        timeout-minutes: 45
+        run: bash scripts/build_streets.sh regions.txt pbf work "$BUILD"
+
       # Routing data (vault decision "2026-12-20 rd5 for nine countries from one merged extract", D7): BRouter rd5 files
       # from the same extracts, merged with osmium so border ways link both sides, with Copernicus GLO-30 elevation.
       # Same tools and scripts as rd5-dry-run.yml. A failure here fails the build: no release, so the app keeps last
@@ -174,7 +183,7 @@ jobs:
       - name: Write stats, regions file and manifest
         # --previous: the manifest.json on main now, not the checkout's: services.yml or terrain.yml may have committed while
         # this run waited (same concurrency group, so never mid-build). Keeps the services switches and files.terrain
-        # (terrain.yml, monthly) unchanged. The regions file reads the tile directories of the four PMTiles above.
+        # (terrain.yml, monthly) unchanged, and files.streets of the countries without a new street file. The regions file reads the tile directories of the four PMTiles above.
         # --rd5: files.routing = this release's folder; only files with 1" elevation (stubs are in rd5/stubs, never released)
         run: |
           git fetch -q origin main && git show FETCH_HEAD:manifest.json > work/previous-manifest.json
@@ -214,10 +223,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          shopt -s nullglob   # street files are optional: no match must not fail the upload
           gh release create "$TAG" \
             "work/protected-areas-$BUILD.pmtiles" "work/routes-$BUILD.pmtiles" "work/cycling-$BUILD.pmtiles" \
             "work/bike-lanes-$BUILD.pmtiles" "work/stats-$BUILD.json" "work/regions-$BUILD.json" work/manifest.json \
-            work/search-*-"$BUILD".sqlite.gz \
+            work/search-*-"$BUILD".sqlite.gz work/streets-*-"$BUILD".sqlite.gz \
             rd5/tmp/segments/*.rd5 \
             --title "Data $BUILD" \
             --notes "Built from OpenStreetMap data, © OpenStreetMap contributors, licensed under ODbL 1.0 (see DATA-LICENSE.md). The .rd5 routing files (BRouter) also contain elevation data produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30. Copernicus DEM licence: licenses/Copernicus-DEM-GLO-30.md."

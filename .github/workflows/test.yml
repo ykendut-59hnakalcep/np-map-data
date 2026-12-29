@@ -48,7 +48,7 @@ jobs:
           python scripts/build_region.py --pbf work/fx.osm --iso HU --subdivision-admin-level 6 --out work
           python tests/check_fixture.py work
 
-      - name: Merge (areas twice, routes and search rows with a neighbouring region XX, as at a border), PMTiles (cycling too), search files, manifest with routing and terrain, check
+      - name: Merge (areas twice, routes and search rows with a neighbouring region XX, as at a border), PMTiles (cycling too), search and street files, manifest with routing and terrain, check
         run: |
           python tests/make_border.py work
           python scripts/merge_features.py work/all.geojsonseq work/HU-features.geojsonseq work/HU-features.geojsonseq work/XX-features.geojsonseq
@@ -75,7 +75,36 @@ jobs:
             -Z11 -z13 -d13 -x osm_id --coalesce --reorder --drop-smallest-as-needed --force work/all.bike-lanes.geojsonseq  # same flags as weekly.yml
           python tests/make_rd5.py work/rd5/E15_N45.rd5  # files.routing (weekly.yml passes the BRouter rd5 files)
           python scripts/search_index.py work work test  # files.search: search-HU-test and search-XX-test (XX not in the manifest)
-          # files.terrain carry-over (terrain.yml): the manifest on main has HU and SK from an older terrain build; the data
+          python tests/make_street_fixture.py work/st.osm  # files.streets: two countries, twice for same input, same output
+          mkdir -p work/spbf work/shim
+          python - <<'PY'
+          import osmium, shutil
+          with osmium.SimpleWriter("work/spbf/HU.osm.pbf") as w:
+              for o in osmium.FileProcessor("work/st.osm"):
+                  w.add(o)
+          shutil.copy("work/spbf/HU.osm.pbf", "work/spbf/XX.osm.pbf")
+          PY
+          printf 'HU a 0\nZZ b 0\nXX c 0\n' > work/st-regions.txt
+          streets() { JOB_START=$1 bash scripts/build_streets.sh work/st-regions.txt work/spbf "$2" test; }
+          # as weekly.yml calls it; ZZ has no extract: a warning, the countries after it are still built
+          streets "$(date +%s)" work
+          grep -q '^| ZZ .*| failed' work/streets.md
+          grep -q '^| XX .*| ok |' work/streets.md
+          grep -q '^| all: 2 of 3 ' work/streets.md
+          test ! -e work/streets-tmp
+          python scripts/street_index.py work/st.osm HU work/again test
+          cmp work/streets-HU-test.sqlite.gz work/again/streets-HU-test.sqlite.gz
+          python tests/check_streets.py work test
+          # a script that fails after it has written its file (as over the size limits): the file must not be released
+          printf '#!/bin/sh\nmkdir -p "$4" && echo x > "$4/streets-$3-$5.sqlite.gz"; echo written >> work/shim/log; exit 1\n' > work/shim/python
+          chmod +x work/shim/python && mkdir -p work/bad work/late
+          PATH="$PWD/work/shim:$PATH" streets "$(date +%s)" work/bad
+          test "$(wc -l < work/shim/log)" = 3
+          test -z "$(find work/bad -name '*.gz')"
+          # past minute 220: nothing is built
+          streets "$(($(date +%s) - 221 * 60))" work/late | grep -q 'skipped'
+          test -z "$(ls work/late)"
+          # files.terrain carry-over (terrain.yml): the manifest on main has HU and SK from an older terrain build (and older street files); the data
           # build keeps both unchanged. Then terrain.yml's publish (--terrain-only) on that manifest with one-tile files of
           # build t1 written by build_terrain's writer (the terrain job builds real ones): HU is new, SK "failed" and keeps
           # its old entry, XX is not a region and stays out; nothing else in the manifest changes (check_fixture.py)
@@ -86,8 +115,9 @@ jobs:
           old = lambda iso: {"name": f"terrain-{iso}-old.pmtiles", "url": f"https://example.org/terrain-old/terrain-{iso}-old.pmtiles",
                              "bytes": 1, "sha256": "0" * 64}
           with open("work/previous-manifest.json", "w") as f:
-              json.dump({"regions": ["HU"], "files": {"terrain": {"schema": 1, "tile_size": 256,
-                                                                  "countries": {"HU": old("HU"), "SK": old("SK")}}}}, f)
+              countries = {"HU": old("HU"), "SK": old("SK")}
+              json.dump({"regions": ["HU"], "files": {"terrain": {"schema": 1, "tile_size": 256, "countries": countries},
+                                                      "streets": {"schema": 1, "countries": countries}}}, f)
           os.makedirs("work/tr")
           for iso in ("HU", "XX"):
               write_pmtiles(f"work/tr/terrain-{iso}-t1.pmtiles", {tile_id(12, 2264, 1431): gzip.compress(bytes(256 * 256), 9, mtime=0)},
