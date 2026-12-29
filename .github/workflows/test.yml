@@ -45,7 +45,7 @@ jobs:
         run: |
           mkdir -p work
           python tests/make_fixture.py work/fx.osm
-          python scripts/build_region.py --pbf work/fx.osm --iso HU --subdivision-admin-level 6 --out work
+          python scripts/build_region.py --pbf work/fx.osm --iso HU --subdivision-admin-level 6 --units tests/units.json --out work
           python tests/check_fixture.py work
 
       - name: Merge (areas twice, routes and search rows with a neighbouring region XX, as at a border), PMTiles (cycling too), search and street files, manifest with routing and terrain, check
@@ -140,10 +140,65 @@ jobs:
       - name: Route tile variants (weekly.yml route_variants; checks the script on the fixture)
         run: bash scripts/route_variants.sh work/all.routes.geojsonseq work/variants
 
+      - name: Boundaries (missing country, missing unit, broken unit), low-zoom settings, Geofabrik connection
+        run: |
+          python tests/check_boundaries.py work/fx.osm work/bd
+          bash tests/check_snapshot.sh
+          python scripts/measure_large.py weekly "Make protected-areas PMTiles" config/areas-low-zoom.json > work/trial.sh
+          grep -q -- "^  -z11 .*--force" work/trial.sh && grep -q -- " -D11 -j .*area_km2" work/trial.sh
+          python scripts/measure_large.py weekly "Make protected-areas PMTiles" config/areas-released.json > work/released.sh
+          python scripts/measure_large.py weekly "Make protected-areas PMTiles" > work/weekly.sh
+          diff <(sed 's/ -zg / -z11 /; s/^ *-j/-j/' work/weekly.sh) <(sed 's/^ *-j/-j/' work/released.sh)
+          python tests/check_low_zoom.py work/low
+
+      - name: Publish a country that is not in Natural Earth 1:110m and has no search file (Malta made from the fixture)
+        run: |
+          python - <<'PY'
+          import json, os, shutil, subprocess, sys
+          d = "work/mt"
+          os.makedirs(d + "/work", exist_ok=True)
+          for name in ("scripts", "config"):
+              shutil.copytree(name, f"{d}/{name}", dirs_exist_ok=True)
+          for name in ("protected-areas", "routes", "cycling", "bike-lanes"):
+              shutil.copy(f"work/{name}-test.pmtiles", d + "/work")
+          for name in ("stats", "regions"):
+              text = open(f"work/HU-{name}.json", encoding="utf-8").read().replace('"HU', '"MT')
+              open(f"{d}/work/MT-{name}.json", "w", encoding="utf-8").write(text)
+          run = lambda *more: subprocess.run([sys.executable, "scripts/publish.py", "--work", "work", "--build", "test", "--repo", "o/r", "--tag", "data-test", *more],
+                                       cwd=d, capture_output=True, text=True)
+          r = run()
+          assert r.returncode and "search-MT-test.sqlite.gz" in r.stderr, r.stderr   # strict unless the country is configured without
+          with open(d + "/config/regions.json", "w") as f:
+              json.dump({"regions": [{"iso": "MT", "search": False}]}, f)
+          r = run()
+          assert r.returncode == 0, r.stderr
+          manifest, stats = (json.load(open(f"{d}/work/{n}", encoding="utf-8")) for n in ("manifest.json", "stats-test.json"))
+          assert manifest["files"]["search"]["countries"] == {} and [c["continent"] for c in stats["countries"]] == ["Europe"], stats
+          # a unit missing: statistics, regions and search entry of the previous release, new map files; without one it stops
+          os.remove(d + "/work/MT-stats.json"), os.remove(d + "/work/MT-regions.json")
+          open(d + "/work/MT-missing.json", "w").write('["MT-01"]')
+          r = run()
+          assert r.returncode and "no previous release" in r.stderr, r.stderr
+          for key in ("stats", "regions"):
+              shutil.copy(f"{d}/work/{key}-test.json", f"{d}/{key}-old.json")
+              manifest["files"][key]["url"] = "file://" + os.path.abspath(f"{d}/{key}-old.json")
+          manifest["files"]["search"]["countries"]["MT"] = {"name": "old"}
+          json.dump(manifest, open(d + "/previous.json", "w"))
+          json.dump({"regions": []}, open(d + "/config/regions.json", "w"))
+          r = run("--previous", "previous.json")
+          assert r.returncode == 0 and "::warning::MT: units missing" in r.stdout, r.stderr
+          new, new_stats = (json.load(open(f"{d}/work/{n}", encoding="utf-8")) for n in ("manifest.json", "stats-test.json"))
+          assert new_stats == stats and new["files"]["regions"]["sha256"] == manifest["files"]["regions"]["sha256"], new
+          assert new["files"]["search"]["countries"] == {"MT": {"name": "old"}}, new["files"]["search"]
+          sys.path.insert(0, "scripts")
+          import publish
+          assert publish.without_search() == set(), publish.without_search()   # the weekly build's countries
+          PY
+
       - name: Measurement of large countries (measure_large.sh on the fixture; runs the PMTiles steps of weekly.yml by name)
         # in its own folder: the PMTiles steps read work/*-features.geojsonseq
         run: |
-          mkdir -p work/ml/pbf && cp -r scripts config .github work/ml/
+          mkdir -p work/ml/pbf && cp -r scripts config .github work/ml/ && cp tests/units.json work/ml/config/
           python - <<'PY'
           import osmium
           with osmium.SimpleWriter("work/ml/pbf/HU.osm.pbf") as w:
@@ -155,10 +210,9 @@ jobs:
           python - <<'PY'
           import json
           r = json.load(open("measure/HU.json"))
-          assert [(s["step"], s["exit"]) for s in r["steps"]] == [(n, 0) for n in ("region", "protected-areas", "routes", "files", "sea")], r["steps"]
+          assert [(s["step"], s["exit"]) for s in r["steps"]] == [(n, 0) for n in ("region", "protected-areas", "routes", "files")], r["steps"]
           assert (r["areas"], r["areas_counted"], r["routes"], r["regions"]) == (4, 3, 10, 3), r
           assert all(r["pmtiles"][n]["bytes"] and not r["pmtiles"][n]["features_or_detail_dropped"] for n in ("protected-areas", "routes")), r["pmtiles"]
-          assert "1 sea polygons" in r["steps"][-1]["log"][-1][1], r["steps"][-1]["log"]
           PY
           python scripts/measure_large.py estimate measure/HU.json
 

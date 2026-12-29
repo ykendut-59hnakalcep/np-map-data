@@ -1,0 +1,19 @@
+{
+ "comment": "Trial only (AREA_FILTER of measure_large.sh), not used by weekly.yml. Half the coordinate detail below the last zoom; up to z5 an area smaller than about 2 screen pixels (z5 5 km2, z4 and below 20 km2) keeps its shape and colour but has no name, id or card data",
+ "maxzoom": "-z11",
+ "options": ["-D11"],
+ "filter": {"protected_areas": ["all",
+  ["attribute-filter","website",[">=","$zoom",7]],
+  ["attribute-filter","wikipedia",[">=","$zoom",7]],
+  ["attribute-filter","osm_id",["any",[">=","$zoom",6],["all",[">=","$zoom",5],[">=","area_km2",5]],[">=","area_km2",20]]],
+  ["attribute-filter","name",["any",[">=","$zoom",6],["all",[">=","$zoom",5],[">=","area_km2",5]],[">=","area_km2",20]]],
+  ["attribute-filter","name:en",["any",[">=","$zoom",6],["all",[">=","$zoom",5],[">=","area_km2",5]],[">=","area_km2",20]]],
+  ["attribute-filter","name:hu",["any",[">=","$zoom",6],["all",[">=","$zoom",5],[">=","area_km2",5]],[">=","area_km2",20]]],
+  ["attribute-filter","name:de",["any",[">=","$zoom",6],["all",[">=","$zoom",5],[">=","area_km2",5]],[">=","area_km2",20]]],
+  ["attribute-filter","name:sk",["any",[">=","$zoom",6],["all",[">=","$zoom",5],[">=","area_km2",5]],[">=","area_km2",20]]],
+  ["attribute-filter","name:cs",["any",[">=","$zoom",6],["all",[">=","$zoom",5],[">=","area_km2",5]],[">=","area_km2",20]]],
+  ["attribute-filter","name:pl",["any",[">=","$zoom",6],["all",[">=","$zoom",5],[">=","area_km2",5]],[">=","area_km2",20]]],
+  ["attribute-filter","area_km2",["any",[">=","$zoom",6],["all",[">=","$zoom",5],[">=","area_km2",5]],[">=","area_km2",20]]],
+  ["attribute-filter","countries",["any",[">=","$zoom",6],["all",[">=","$zoom",5],[">=","area_km2",5]],[">=","area_km2",20]]],
+  ["attribute-filter","cover_box",["any",[">=","$zoom",6],["all",[">=","$zoom",5],[">=","area_km2",5]],[">=","area_km2",20]]]]}
+}

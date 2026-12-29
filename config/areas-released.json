@@ -1,0 +1,5 @@
+{
+ "comment": "Trial only: the settings of weekly.yml with the last zoom fixed, to compare with areas-low-zoom.json",
+ "maxzoom": "-z11",
+ "options": []
+}

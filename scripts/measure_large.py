@@ -4,16 +4,13 @@ Usage (from the repo root; numbers go to measure/, data stays in work/):
   measure_large.py step ISO NAME UNTIL MAX CMD...  run CMD and record seconds, result, peak memory, lowest free disk and its
                                                  log lines with their second; killed at minute UNTIL of the job (env
                                                  JOB_START) or after MAX minutes (0 = no own limit). Exit code of CMD, 124 = time limit
-  measure_large.py weekly NAME                   print the script of that step of weekly.yml (run here unchanged)
-  measure_large.py region ISO LEVEL PBF          build_region.py without the sea cut, whose time grows with the square of the
-                                                 coastline points (vault "2026-12-29 Measuring whole-world data"): it would
-                                                 hide every number after it. Keeps the coastline for "sea"
-  measure_large.py sea ISO                       the sea cut alone (build_region.sea_polygons)
+  measure_large.py weekly NAME [TRIAL.json]      print the script of that step of weekly.yml (run here unchanged; with a file,
+                                                 its "maxzoom" replaces -zg, its "options" are added, its "filter" replaces -j)
   measure_large.py files ISO BUILD               stats and regions JSON as publish.py writes them
   measure_large.py report ISO                    measure/<ISO>.json and measure/<ISO>.md from whatever exists
   measure_large.py estimate FILE.json [...]      the world by extract size, from these reports and the nine countries
 """
-import glob, json, os, pickle, re, resource, shutil, signal, subprocess, sys, textwrap, threading, time
+import glob, json, os, re, resource, shlex, shutil, signal, subprocess, sys, textwrap, threading, time
 
 import tile_stats
 
@@ -28,18 +25,13 @@ def step(iso, name, until, limit, *cmd):
     if float(limit):
         deadline = min(deadline, start + float(limit) * 60)
     print(f"::group::{iso} {name}", flush=True)
-    lines, skipped = [], 0
+    lines = []
     # oom_score_adj: when memory runs out the kernel ends this step, not the runner (which would lose every number)
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", start_new_session=True,
                          env={**os.environ, "PYTHONUNBUFFERED": "1"}, preexec_fn=lambda: open("/proc/self/oom_score_adj", "w").write("1000"))
 
     def read():
-        nonlocal skipped
         for line in p.stdout:
-            if line.startswith("skip area"):  # broken multipolygons: count them, show the first ones
-                skipped += 1
-                if skipped > 20:
-                    continue
             print(line, end="", flush=True)
             lines.append([round(time.time() - start, 1), line.rstrip()[:600]])
 
@@ -70,7 +62,7 @@ def step(iso, name, until, limit, *cmd):
            "result": "ok" if code == 0 else "time limit" if killed else "killed (memory?)" if code in (-9, 137) else f"failed (exit {code})",
            "peak_process_mib": round(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 1024),
            "lowest_free_memory_mib": round(memory / 2 ** 20), "lowest_free_disk_gib": round(disk / GIB, 1),
-           "skipped_areas": skipped, "log": lines[-200:]}
+           "skipped_areas": sum(line.startswith("skip area") for _, line in lines), "log": lines}
     if filtered:
         rec.update(filter_seconds=filter_end, filtered_bytes=filtered)
     with open(f"{OUT}/{iso}-steps.jsonl", "a", encoding="utf-8") as f:
@@ -80,47 +72,22 @@ def step(iso, name, until, limit, *cmd):
     return code if code >= 0 else 128 - code
 
 
-def weekly(name):
+def weekly(name, trial_file=None):
     with open(".github/workflows/weekly.yml", encoding="utf-8") as f:
         m = re.search(rf"^      - name: {re.escape(name)}\n(?:        .*\n)*?        run: \|\n((?:          .*\n|\n)+)", f.read(), re.M)
     if not m or "${{" in m[1]:
         sys.exit(f'weekly.yml: no step "{name}" that can run outside the workflow')
-    print(textwrap.dedent(m[1]))
-
-
-def region(iso, level, pbf):
-    import shapely
-    import build_region as b
-
-    class Collector(b.Collector):
-        def apply_file(self, *args, **kwargs):
-            super().apply_file(*args, **kwargs)
-            if self.country is None and self.admin:  # e.g. US: the relation includes Guam, which is outside the extract
-                low = min(lvl for lvl, *_ in self.admin)
-                units = [shapely.make_valid(g) for lvl, _, _, g in self.admin if lvl == low]
-                self.country, self.country_name = shapely.union_all(units), iso
-                print(f"NOTE {iso}: country boundary missing or incomplete in the extract, build_region.py would stop here; "
-                      f"measured with the union of {len(units)} units of admin_level {low}", file=sys.stderr)
-            with open(f"{WORK}/{iso}-coast.pickle", "wb") as f:
-                pickle.dump((shapely.to_wkb(self.country), shapely.to_wkb(self.coast)), f)
-            self.coast = []
-
-    b.Collector = Collector
-    sys.argv = ["build_region.py", "--pbf", pbf, "--iso", iso, "--out", WORK] + (["--subdivision-admin-level", level] if level != "0" else [])
-    b.main()
-
-
-def sea(iso):
-    import numpy as np
-    import shapely
-    import build_region as b
-    with open(f"{WORK}/{iso}-coast.pickle", "rb") as f:
-        country, coast = map(shapely.from_wkb, pickle.load(f))
-    country, coast = shapely.make_valid(b.ea(country)), np.array([b.ea(line) for line in coast], dtype=object)
-    print(f"{iso}: {len(coast):,} coastline ways, {sum(map(shapely.get_num_points, coast)) - len(coast):,} segments", flush=True)
-    polygons, mixed = b.sea_polygons(country, coast)
-    km2 = b.km2(shapely.union_all(polygons))
-    print(f"{iso}: {len(polygons)} sea polygons, {km2:,.0f} km2 = {km2 / b.km2(country):.1%} of the country polygon, {mixed} faces with both sides")
+    script = textwrap.dedent(m[1])
+    if trial_file:
+        with open(trial_file, encoding="utf-8") as f:
+            trial = json.load(f)
+        # a fixed last zoom: -zg guesses it from the data (10, 11 and 12 were seen), so two runs could not be compared
+        script, z = re.subn(r"-zg\b", trial["maxzoom"], script)
+        value = json.dumps(trial["filter"], separators=(",", ":")) if "filter" in trial else None
+        script, n = re.subn(r"-j ('[^']*')", lambda m: f"{shlex.join(trial['options'])} -j " + (f"'{value}'" if value else m[1]), script)
+        if n != 1 or z != 1 or "'" in (value or ""):
+            sys.exit(f'weekly.yml: step "{name}" has {n} -j filters and {z} -zg, or there is a quote in {trial_file}')
+    print(script)
 
 
 def files(iso, build):
@@ -197,8 +164,8 @@ def report(iso, build):
                f"| - largest tile, bytes (limit 500,000) | {n(t.get('largest_tile_bytes'))} at {t.get('largest_tile', '-')} |",
                f"| - features or detail dropped | {json.dumps(t['features_or_detail_dropped']) if t.get('features_or_detail_dropped') else 'no' if t.get('bytes') else '-'} |"]
     md += [f"| Regions / areas over the 180th meridian (box around the whole world) | {', '.join(r['regions_over_180']) or 'none'} / {n(r['areas_over_180'])} |", "",
-           "Land area and ratio of these stats include the sea (the sea cut is measured on its own) and are not real statistics.", ""]
-    log = [f"{t:>8} s  {line}" for s in steps for t, line in s["log"] if re.search(r"NOTE|coastline ways|sea polygons|admin units|peak memory|routes with ways|segments|Error|no admin_level|with website|subdivision admin_level|country cover", line)]
+           ""]
+    log = [f"{t:>8} s  {line}" for s in steps for t, line in s["log"] if re.search(r"::warning::|coastline ways|admin units|units missing|peak memory|routes with ways|segments|Error|no admin_level|with website|subdivision admin_level|country cover", line)]
     md += ["```", *(line[:300] for line in log), "```"]
     with open(f"{OUT}/{iso}.md", "w", encoding="utf-8") as f:
         f.write("\n".join(md) + "\n")
@@ -238,7 +205,7 @@ def estimate(*paths):
 
 
 if __name__ == "__main__":
-    commands = {f.__name__: f for f in (step, weekly, region, sea, files, report, estimate)}
+    commands = {f.__name__: f for f in (step, weekly, files, report, estimate)}
     if len(sys.argv) < 3 or sys.argv[1] not in commands:
         sys.exit(__doc__)
     sys.exit(commands[sys.argv[1]](*sys.argv[2:]))

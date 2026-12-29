@@ -121,6 +121,14 @@ s = unit_stats(shapely.box(0, 0, 1e4, 1e4), shapely.box(5e3, 0, 1e4, 1e4),
                [{"osm_id": "r1", "category": "II", "area_km2": 2.0}, {"osm_id": "r2", "category": "V", "area_km2": 1.0}])
 assert (s["land_area_km2"], s["protected_area_km2"], s["protected_ratio"], s["area_count"]) == (50.0, 1.0, 0.02, 2), s
 assert s["by_category_km2"] == {"II": 1.0, "V": 0.0} and [r["osm_id"] for r in s["largest"]] == ["r1", "r2"], s
+# Repaired shapes that mix a polygon and a line: a marine park (no land at all) and one inside the land. An area whose edge
+# runs exactly through a corner of an island counts with the island's part
+mixed = [shapely.GeometryCollection([shapely.box(x, 0, x + 1e3, 1e3), shapely.LineString([(x, 2e3), (x + 1e3, 3e3)])]) for x in (7e3, 1e3)]
+island = shapely.Polygon([(6e3, 5e3), (7e3, 6e3), (6e3, 7e3)])
+s = unit_stats(shapely.box(0, 0, 1e4, 1e4), shapely.box(5e3, 0, 1e4, 1e4).difference(island),
+               [("II", mixed[0]), ("IV", mixed[1]), ("V", shapely.box(6e3, 6e3, 7e3, 8e3))],
+               [{"osm_id": f"r{i}", "category": "II", "area_km2": 1.0} for i in range(3)])
+assert s["by_category_km2"] == {"II": 0.0, "IV": 1.0, "V": 0.5} and s["area_count"] == 3, s
 areas = read_seq("HU-features.geojsonseq")
 assert len(areas) == 4 and "Cultural C (excluded)" not in {a["properties"].get("name") for a in areas.values()}
 # cover_box (park packs): z10 tiles of the area's bounds plus one tile around, "x_first,y_first,x_last,y_last". Park A

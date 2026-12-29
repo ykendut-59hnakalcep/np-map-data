@@ -31,6 +31,7 @@ Outputs (in --out):
                               relations and hiking routes made of relations only (resolved by search_index.py)
 """
 import argparse, json, math, re, sys
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -276,8 +277,9 @@ def prefilter(pbf, out_pbf):
     {"route": hiking/foot, "cycling": bicycle/mtb}, each {id: (props, [way ids in member order])}, the bike lanes
     {way id: bike_lanes()} and the search objects found while reading: {"nodes": [search_row()] (nodes carry their own
     coordinates, so they are not copied), "routes": {hiking route id: (shown, alt, wikidata)}, "supers": {"r<id>":
-    {name, alt, ref, net, wd, children}}} (superroutes are not wanted features: nothing new in out_pbf)."""
-    routes, lanes, found = {"route": {}, "cycling": {}}, {}, {"nodes": [], "routes": {}, "supers": {}}
+    {name, alt, ref, net, wd, children}}} (superroutes are not wanted features: nothing new in out_pbf), "admin":
+    {relation id: (admin_level, ISO code, name, [way ids])} of the boundaries read (lost_boundaries())."""
+    routes, lanes, found = {"route": {}, "cycling": {}}, {}, {"nodes": [], "routes": {}, "supers": {}, "admin": {}}
     with osmium.BackReferenceWriter(str(out_pbf), ref_src=str(pbf), overwrite=True) as w:
         for o in osmium.FileProcessor(str(pbf), osmium.osm.NODE | osmium.osm.WAY | osmium.osm.RELATION) \
                 .with_filter(osmium.filter.KeyFilter("boundary", "leisure", "route", *CYCLEWAY_KEYS, *SEARCH_KEYS)):
@@ -300,6 +302,9 @@ def prefilter(pbf, out_pbf):
                 lanes[o.id] = sides
             if sides or wanted(o):
                 w.add(o)
+                if typ == "r" and t.get("boundary") == "administrative":
+                    code = (t.get("ISO3166-1") or t.get("ISO3166-1:alpha2") if t.get("admin_level") == "2" else t.get("ISO3166-2")) or ""
+                    found["admin"][o.id] = (t.get("admin_level"), code, t.get("name", code), [ref for mt, ref in members if mt == "w"])
                 if typ == "r" and is_route(t):  # not lane roads with type=route (ways) nor search areas
                     kind = "cycling" if t.get("route") in CYCLE_TYPES else "route"
                     routes[kind][o.id] = (route_props(o.id, t), [ref for mt, ref in members if mt == "w"])
@@ -340,7 +345,7 @@ def km2(geom_ea):
 
 
 class Collector(osmium.SimpleHandler):
-    def __init__(self, iso, line_ways=frozenset()):
+    def __init__(self, iso, line_ways=frozenset(), admin_ways=frozenset()):
         super().__init__()
         self.iso = iso
         self.wkb = osmium.geom.WKBFactory()
@@ -348,6 +353,9 @@ class Collector(osmium.SimpleHandler):
         self.country = None
         self.admin = []        # (admin_level, iso3166_2, name, geom)
         self.line_ways = line_ways
+        self.admin_ways = admin_ways
+        self.admin_ends = {}   # member way id of an admin boundary -> its two end points (lon, lat)
+        self.admin_read = set()   # relation ids of the admin boundaries osmium built an area from
         self.ways = {}         # way id -> LineString, only member ways of routes and roads with bike lanes
         self.search = []       # search_row() of named search areas (castle, lake, museum …): point + bbox
         self.coast = []        # natural=coastline ways (LineString)
@@ -355,6 +363,8 @@ class Collector(osmium.SimpleHandler):
 
     def way(self, w):
         coast = w.tags.get("natural") == "coastline"
+        if w.id in self.admin_ways and len(w.nodes) and w.nodes[0].location.valid() and w.nodes[-1].location.valid():
+            self.admin_ends[w.id] = [(n.lon, n.lat) for n in (w.nodes[0], w.nodes[-1])]
         if coast or w.id in self.line_ways:
             coords = [(n.lon, n.lat) for n in w.nodes if n.location.valid()]
             if len(coords) >= 2:
@@ -384,10 +394,12 @@ class Collector(osmium.SimpleHandler):
                 if level == "2" and (t.get("ISO3166-1") == self.iso or t.get("ISO3166-1:alpha2") == self.iso):
                     self.country = wkb.loads(self.wkb.create_multipolygon(a), hex=True)
                     self.country_name = t.get("name", self.iso)
+                    self.admin_read.add(a.orig_id())
                 code = t.get("ISO3166-2", "")
                 if level and level.isdigit() and int(level) > 2 and re.fullmatch(self.iso + r"-[A-Z0-9]{1,3}", code):
                     g = g or wkb.loads(self.wkb.create_multipolygon(a), hex=True)
                     self.admin.append((int(level), code, t.get("name", code), g))
+                    self.admin_read.add(a.orig_id())
             kind = search_kind(t, "a") if not protected else None  # a protected area is found as one (kind 10)
             if kind is not None:  # last: a broken geometry here skips only the search row
                 g = g or wkb.loads(self.wkb.create_multipolygon(a), hex=True)
@@ -396,6 +408,23 @@ class Collector(osmium.SimpleHandler):
                     self.search.append(search_row(("w" if a.from_way() else "r") + str(a.orig_id()), kind, t, p.x, p.y, g.bounds))
         except Exception as e:  # broken multipolygons are skipped and counted
             print(f"skip area {a.orig_id()}: {e}", file=sys.stderr)
+
+
+def lost_boundaries(iso, admin, h):
+    """[(ISO code, text with the reason)] of iso's own admin boundaries (prefilter() found["admin"]) that gave no area.
+    osmium says nothing at all when a member way is missing, and only "invalid area" when the ring is broken."""
+    out = []
+    for rid, (level, code, name, ways) in sorted(admin.items()):
+        if rid in h.admin_read or not (code == iso and level == "2" or code.startswith(iso + "-")):
+            continue
+        gone = [w for w in ways if w not in h.admin_ends]
+        ends = Counter(p for w in ways if w in h.admin_ends for p in h.admin_ends[w])
+        open_ = sorted(p for p, n in ends.items() if n % 2)
+        why = (f"{len(gone)} of {len(ways)} member ways are not in the extract (first: {', '.join(f'w{w}' for w in gone[:5])})" if gone
+               else "the border does not close at " + "; ".join(f"{lat:.5f},{lon:.5f}" for lon, lat in open_[:5]) if open_
+               else "the border crosses or overlaps itself, or its tags are not usable")
+        out.append((code, f"boundary not read: {code} {name} (r{rid}, admin_level {level}): {why}"))
+    return out
 
 
 def split_by_category(items):
@@ -420,29 +449,44 @@ def sea_polygons(country, coast):
     broken or unclosed coastline)."""
     if not len(coast):
         return np.empty(0, dtype=object), 0
-    inside = shapely.intersection(coast, country)
+    shapely.prepare(country)
+    # Only the few ways that leave the country are cut (each cut reads the whole country polygon), the others are inside
+    crossing = ~shapely.contains_properly(country, coast)
+    inside = coast.copy()
+    inside[crossing] = shapely.intersection(coast[crossing], country)
     edges = shapely.union_all(np.concatenate([[shapely.boundary(country)], inside]))  # noded linework
     faces = shapely.get_parts(shapely.polygonize(shapely.get_parts(edges)))
     # one probe pair per coastline segment, at the middle of its part inside the country
     xy, line = shapely.get_coordinates(coast, return_index=True)
     same = line[1:] == line[:-1]
-    a, b = xy[:-1][same], xy[1:][same]
+    a, b, line = xy[:-1][same], xy[1:][same], line[:-1][same]
     d = b - a
     length = np.hypot(d[:, 0], d[:, 1])
-    a, b, d, length = a[length > 0], b[length > 0], d[length > 0], length[length > 0]
+    a, b, d, line, length = a[length > 0], b[length > 0], d[length > 0], line[length > 0], length[length > 0]
     left = np.column_stack([-d[:, 1], d[:, 0]]) / length[:, None] * 0.01  # 1 cm to the land side
-    segs = shapely.linestrings(np.stack([a, b], axis=1))
-    shapely.prepare(country)
-    whole = shapely.contains_properly(country, segs)
-    cut = np.flatnonzero(~whole & shapely.intersects(country, segs))  # crossing the border: few, so intersect those only
-    parts, of = shapely.get_parts(shapely.intersection(segs[cut], country), return_index=True)
+    whole = ~crossing[line]
+    test = np.flatnonzero(~whole)  # segments of the ways above only: one geometry per segment costs memory
+    segs = shapely.linestrings(np.stack([a[test], b[test]], axis=1))
+    whole[test] = shapely.contains_properly(country, segs)
+    touch = ~whole[test] & shapely.intersects(country, segs)
+    cut, segs = test[touch], segs[touch]  # crossing the border: few, so intersect those only
+    parts, of = shapely.get_parts(shapely.intersection(segs, country), return_index=True)
     line_part = (shapely.get_type_id(parts) == 1) & (shapely.length(parts) > 0.1)
     mid = np.concatenate([(a[whole] + b[whole]) / 2,
                           shapely.get_coordinates(shapely.line_interpolate_point(parts[line_part], 0.5, normalized=True))])
     left = np.concatenate([left[whole], left[cut[of[line_part]]]])
-    tree = shapely.STRtree(faces)
-    land = np.bincount(tree.query(shapely.points(mid + left), predicate="within")[1], minlength=len(faces))
-    water = np.bincount(tree.query(shapely.points(mid - left), predicate="within")[1], minlength=len(faces))
+    shapely.prepare(faces)
+
+    def count(points):
+        """Points per face. The faces are the query (prepared, so indexed): asking per point reads every vertex of a face.
+        In blocks: ten million point geometries at once would not fit a runner."""
+        n = np.zeros(len(faces), dtype=np.int64)
+        for i in range(0, len(points), 1_000_000):
+            tree = shapely.STRtree(shapely.points(points[i:i + 1_000_000]))
+            n += np.bincount(tree.query(faces, predicate="contains")[0], minlength=len(faces))
+        return n
+
+    land, water = count(mid + left), count(mid - left)
     return faces[water > land], int(((water > 0) & (land > 0)).sum())
 
 
@@ -459,16 +503,32 @@ assert len(_s) == 1 and abs(shapely.area(_s[0]) - 9) < 1e-9
 assert len(sea_polygons(shapely.box(0, 0, 10, 10), np.empty(0, dtype=object))[0]) == 0
 
 
+def polygons_only(geom):
+    """A repaired area (make_valid) can also hold lines or points: without area, and GEOS cannot cut or join such a mix."""
+    if geom.geom_type != "GeometryCollection":
+        return geom
+    return shapely.union_all([p for p in shapely.get_parts(geom) if p.area > 0])
+
+
 def unit_stats(unit_ea, sea_ea, items_ea, records):
     """Stats for one unit (country or subdivision). items_ea: [(cat, geom_ea)] already valid. All km2 but those of the
     largest list are land (Q3): the unit without sea_ea. Areas at sea still count in area_count and the largest list."""
     land_ea = unit_ea.difference(sea_ea)
+    shapely.prepare(land_ea)
+    land_parts = shapely.get_parts(land_ea)
+    parts_tree = shapely.STRtree(land_parts)
     clipped = []
     ids = []
     prepared = shapely.prepared.prep(unit_ea)
     for (cat, g), rec in zip(items_ea, records):
         if prepared.intersects(g):
-            clipped.append((cat, g.intersection(land_ea)))
+            # cutting with land_ea reads the whole coastline each time: not needed for an area inside it, and the others need
+            # only the mainland or islands they touch (whole polygons: a cut-out piece of them could be wrong)
+            g = polygons_only(g)
+            if not land_ea.contains_properly(g):
+                touched = land_parts[np.sort(parts_tree.query(g, predicate="intersects"))]
+                g = polygons_only(g.intersection(shapely.multipolygons(touched))) if len(touched) else shapely.Polygon()
+            clipped.append((cat, g))
             ids.append(rec)
     by_cat, total = split_by_category(clipped)
     land = km2(land_ea)
@@ -581,22 +641,83 @@ def write_search(out, iso, found, h, hiking, km2s, subs):
     assert kept or not rows, "search objects found but none inside the country"
 
 
+def write_stats(out, iso, cfg, h, subs, country_ea, sea_ea, items_ea, records, counted):
+    """<iso>-stats.json and <iso>-regions.json of the country and its subdivisions. cfg: its entry in the regions config."""
+    stats = {"iso": iso, "land_clip": True, **unit_stats(country_ea, sea_ea, items_ea, records), "subdivisions": []}
+    for code, name, g in sorted(subs):
+        s = unit_stats(shapely.make_valid(ea(g)), sea_ea, items_ea, records)
+        stats["subdivisions"].append({"iso3166_2": code, "name": name, **s})
+
+    # Checks (data-pipeline agent rule: small sanity check in every script)
+    none_ok = cfg.get("areas_required") is False   # microstates
+    assert stats["area_count"] > 0 or none_ok, "no protected areas"
+    assert counted == stats["area_count"], f"{counted} areas with countries={iso}, area_count {stats['area_count']}"
+    assert 0 < stats["protected_ratio"] < 1 or none_ok and stats["protected_ratio"] in (0, 1), f"ratio out of range: {stats['protected_ratio']}"
+    assert abs(sum(stats["by_category_km2"].values()) - stats["protected_area_km2"]) < 0.01 * max(stats["protected_area_km2"], 1), "category sum != total"
+    for s in stats["subdivisions"]:
+        assert 0 <= s["protected_ratio"] <= 1.0001, f"{s['iso3166_2']} ratio {s['protected_ratio']}"
+    with open(out / f"{iso}-stats.json", "w", encoding="utf-8") as f:
+        json.dump(stats, f, ensure_ascii=False, indent=1)
+
+    # Regions file input (vault "Offline packs"): same country and subdivisions as the stats; publish.py adds the bytes
+    units = [(iso, h.country_name, None, h.country)] + [(code, name, iso, g) for code, name, g in sorted(subs)]
+    regions = [{"code": code, "name": name, "parent": parent, "bbox": bbox(g), "cover": cover(g)}
+               for code, name, parent, g in units]
+    assert all(r["cover"] for r in regions), "empty tile cover"
+    with open(out / f"{iso}-regions.json", "w", encoding="utf-8") as f:
+        json.dump(regions, f, ensure_ascii=False)
+    print(f"{iso}: {len(regions)} regions, country cover {len(cover_tiles(regions[0]['cover']))} z10 tiles", file=sys.stderr)
+    print(json.dumps({k: stats[k] for k in ("protected_area_km2", "land_area_km2", "protected_ratio", "area_count")}), file=sys.stderr)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--pbf", required=True)
     ap.add_argument("--iso", required=True)
     ap.add_argument("--subdivision-admin-level", type=int)
+    ap.add_argument("--units", default=Path(__file__).parent.parent / "config" / "units.json", type=Path,
+                    help="{ISO: [ISO 3166-2 codes]} that must all be read; a country without an entry is not checked")
+    ap.add_argument("--warn-units", action="store_true",
+                    help="trials: a missing unit or an unchecked list is only a warning, the statistics use the units found")
+    ap.add_argument("--regions", default=Path(__file__).parent.parent / "config" / "regions.json", type=Path)
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
+    cfg = next((r for r in json.loads(args.regions.read_text(encoding="utf-8"))["regions"] if r["iso"] == args.iso), {})
     out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
 
     filtered = out / f"{args.iso}-filtered.osm.pbf"
     routes, lanes, found = prefilter(args.pbf, filtered)
-    h = Collector(args.iso, frozenset(w for rs in routes.values() for _, ways in rs.values() for w in ways) | lanes.keys())
+    h = Collector(args.iso, frozenset(w for rs in routes.values() for _, ways in rs.values() for w in ways) | lanes.keys(),
+                  frozenset(w for *_, ways in found["admin"].values() for w in ways))
     h.apply_file(str(filtered), locations=True, idx="flex_mem")
     filtered.unlink()
+
+    # Subdivisions (Q5): first-level ISO 3166-2 units
+    levels = sorted({lvl for lvl, *_ in h.admin})
+    level = args.subdivision_admin_level or (levels[0] if levels else None)
+    subs = [(code, name, g) for lvl, code, name, g in h.admin if lvl == level]
+    lost = lost_boundaries(args.iso, found["admin"], h)
+    for _, text in lost:
+        print(f"::warning::{args.iso}: {text}", file=sys.stderr)
+    expected = json.loads(args.units.read_text(encoding="utf-8")).get(args.iso)
+    codes = {code for code, *_ in subs}
+    missing = sorted(set(expected or ()) - codes)
+    if expected is None:
+        print(f"{args.iso}: no entry in {args.units.name}, missing units would not be noticed; read: {json.dumps(sorted(codes))}", file=sys.stderr)
+    elif missing:
+        why = [text for code, text in lost if code in missing]
+        print(f"::warning::{args.iso}: {len(missing)} of {len(expected)} units missing, its statistics would be wrong: {', '.join(missing)}. "
+              + ("; ".join(why) or "No boundary relation with these codes in the extract"), file=sys.stderr)
+        if args.warn_units:
+            missing = []
+    elif new := sorted(codes - set(expected)):
+        print(f"::warning::{args.iso}: units not in {args.units.name}: {', '.join(new)}", file=sys.stderr)
     if h.country is None:
-        sys.exit(f"no admin_level=2 boundary with ISO3166-1={args.iso}")
+        if not subs or not (expected or args.warn_units):  # without the list nobody would notice that the union lacks a unit
+            sys.exit(f"no admin_level=2 boundary with ISO3166-1={args.iso}; its units can replace it when {args.units.name} lists them")
+        h.country = shapely.union_all([shapely.make_valid(g) for *_, g in subs])
+        h.country_name = next((name for lvl, code, name, _ in found["admin"].values() if lvl == "2" and code == args.iso), args.iso)
+        print(f"::warning::{args.iso}: country boundary not usable, the union of its {len(subs)} units (admin_level {level}) is used", file=sys.stderr)
     print(f"{args.iso}: {len(h.areas)} protected areas, {len(h.admin)} admin units with ISO3166-2, "
           f"{len(routes['route'])} hiking/foot and {len(routes['cycling'])} bicycle/mtb route relations", file=sys.stderr)
 
@@ -609,11 +730,12 @@ def main():
     sea_ea = unary_union(list(sea))
     print(f"{args.iso}: {len(h.coast)} coastline ways, {len(sea)} sea polygons, {km2(sea_ea):,.0f} km2, {mixed} faces with both sides",
           file=sys.stderr)
-    regions = json.loads((Path(__file__).parent.parent / "config" / "regions.json").read_text(encoding="utf-8"))["regions"]
-    if not len(sea) and any(r["iso"] == args.iso and r["coastal"] for r in regions):
+    # with a unit missing nothing below uses the sea (the country may lack that unit too)
+    if not missing and not len(sea) and cfg.get("coastal"):
         sys.exit(f"{args.iso} is coastal but no sea was found: its land area would be wrong")
-    # A gap in the mainland coastline turns the whole country into sea; the largest real share is HR, about 36 %
-    if km2(sea_ea) > 0.5 * km2(country_ea):
+    # A gap in the mainland coastline turns the whole country into sea; the largest real share of the weekly countries is
+    # HR, about 36 %; sea_max in the config for countries with more (islands)
+    if not missing and km2(sea_ea) > cfg.get("sea_max", 0.5) * km2(country_ea):
         sys.exit(f"{args.iso}: {km2(sea_ea):,.0f} of {km2(country_ea):,.0f} km2 is sea: broken coastline, its land area would be wrong")
     # Features for tippecanoe (WGS84, one per OSM object, Map layers section 6); cover_box for park packs, not in the stats.
     # area_km2: whole object (never clipped to a tile or country); 2 significant digits in props (tiles, search), 3 decimals
@@ -635,38 +757,15 @@ def main():
     print(f"{args.iso}: of {len(records)} protected areas {sum('website' in r for r in records)} with website, "
           f"{sum('wikipedia' in r for r in records)} with wikipedia", file=sys.stderr)
 
-    # Subdivisions (Q5): first-level ISO 3166-2 units
-    levels = sorted({lvl for lvl, *_ in h.admin})
-    level = args.subdivision_admin_level or (levels[0] if levels else None)
-    subs = [(code, name, g) for lvl, code, name, g in h.admin if lvl == level]
     print(f"{args.iso}: subdivision admin_level={level}, {len(subs)} units: {sorted(c for c, _, _ in subs)}", file=sys.stderr)
 
-    stats = {"iso": args.iso, "land_clip": True, **unit_stats(country_ea, sea_ea, items_ea, records), "subdivisions": []}
-    for code, name, g in sorted(subs):
-        s = unit_stats(shapely.make_valid(ea(g)), sea_ea, items_ea, records)
-        stats["subdivisions"].append({"iso3166_2": code, "name": name, **s})
-
-    # Checks (data-pipeline agent rule: small sanity check in every script)
-    assert stats["area_count"] > 0, "no protected areas"
-    assert len(counted) == stats["area_count"], f"{len(counted)} areas with countries={args.iso}, area_count {stats['area_count']}"
-    assert 0 < stats["protected_ratio"] < 1, f"ratio out of range: {stats['protected_ratio']}"
-    assert abs(sum(stats["by_category_km2"].values()) - stats["protected_area_km2"]) < 0.01 * max(stats["protected_area_km2"], 1), "category sum != total"
-    for s in stats["subdivisions"]:
-        assert 0 <= s["protected_ratio"] <= 1.0001, f"{s['iso3166_2']} ratio {s['protected_ratio']}"
-    with open(out / f"{args.iso}-stats.json", "w", encoding="utf-8") as f:
-        json.dump(stats, f, ensure_ascii=False, indent=1)
-
-    # Regions file input (vault "Offline packs"): same country and subdivisions as the stats; publish.py adds the bytes
-    units = [(args.iso, h.country_name, None, h.country)] + [(code, name, args.iso, g) for code, name, g in sorted(subs)]
-    regions = [{"code": code, "name": name, "parent": parent, "bbox": bbox(g), "cover": cover(g)}
-               for code, name, parent, g in units]
-    assert all(r["cover"] for r in regions), "empty tile cover"
-    with open(out / f"{args.iso}-regions.json", "w", encoding="utf-8") as f:
-        json.dump(regions, f, ensure_ascii=False)
-    print(f"{args.iso}: {len(regions)} regions, country cover {len(cover_tiles(regions[0]['cover']))} z10 tiles", file=sys.stderr)
+    if missing:
+        (out / f"{args.iso}-missing.json").write_text(json.dumps(missing), encoding="utf-8")
+        print(f"::warning::{args.iso}: no statistics and regions written, publish.py keeps those of the previous release", file=sys.stderr)
+    else:
+        write_stats(out, args.iso, cfg, h, subs, country_ea, sea_ea, items_ea, records, len(counted))
 
     write_search(out, args.iso, found, h, routes["route"], [r["area_km2"] for r in records], subs)
-    print(json.dumps({k: stats[k] for k in ("protected_area_km2", "land_area_km2", "protected_ratio", "area_count")}), file=sys.stderr)
     if sys.platform != "win32":  # peak memory for the runner limits (G5); ru_maxrss is KiB on Linux
         import resource
         print(f"{args.iso}: peak memory {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024:,.0f} MiB", file=sys.stderr)

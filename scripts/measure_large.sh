@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Measures parks, statistics and hiking routes of one country with the weekly build's own scripts (measure-large.yml).
-# Usage: measure_large.sh ISO GEOFABRIK_PATH SUBDIVISION_LEVEL (0 = lowest); env USER_AGENT, JOB_START (epoch s).
+# Usage: measure_large.sh ISO GEOFABRIK_PATH SUBDIVISION_LEVEL (0 = lowest); env USER_AGENT, JOB_START (epoch s),
+# AREA_FILTER (optional: file with the trial settings of tippecanoe for the areas, config/areas-low-zoom.json).
 # No -e: a failed step is recorded and the later ones still run on what exists. Exit 1 when any step failed.
 # An extract that is already in pbf/ is not downloaded (local test with the fixture).
 set -uo pipefail
@@ -22,13 +23,16 @@ if [ ! -f "$PBF" ]; then
 fi
 printf '{"bytes": %s, "snapshot": "%s"}\n' "$(stat -c %s "$PBF")" "$DATE" > "measure/$ISO-extract.json"
 
-step region 285 0 python scripts/measure_large.py region "$ISO" "$LEVEL" "$PBF"
+ARGS=(--pbf "$PBF" --iso "$ISO" --out work --warn-units)   # numbers of an incomplete country are better than none
+[ "$LEVEL" = 0 ] || ARGS+=(--subdivision-admin-level "$LEVEL")
+step region 285 0 python scripts/build_region.py "${ARGS[@]}"
 rm -f "$PBF" "work/$ISO-filtered.osm.pbf"   # disk
 for NAME in "protected-areas" "routes"; do
-  python scripts/measure_large.py weekly "Make $NAME PMTiles" > "work/$NAME.sh" || FAILED=1
+  FILTER=()
+  [ "$NAME" != protected-areas ] || [ -z "${AREA_FILTER:-}" ] || FILTER=("$AREA_FILTER")
+  python scripts/measure_large.py weekly "Make $NAME PMTiles" "${FILTER[@]}" > "work/$NAME.sh" || FAILED=1
   step "$NAME" 315 0 bash -e "work/$NAME.sh"
 done
 step files 320 0 python scripts/measure_large.py files "$ISO" "$BUILD"
-step sea 330 40 python scripts/measure_large.py sea "$ISO"   # last: expected to hit its limit for a long coastline
 report
 exit $FAILED

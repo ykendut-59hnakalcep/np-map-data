@@ -5,8 +5,10 @@ Usage: publish.py --work DIR --build BUILD --repo OWNER/NAME --tag TAG [--previo
 --rd5: BRouter rd5 files to release under their own names (E15_N45.rd5); adds files.routing (base URL, lookup version).
 Expects in DIR: <ISO>-stats.json and <ISO>-regions.json files, protected-areas-<BUILD>.pmtiles, routes-<BUILD>.pmtiles,
 cycling-<BUILD>.pmtiles and bike-lanes-<BUILD>.pmtiles (made by tippecanoe), search-<ISO>-<BUILD>.sqlite.gz for every
-country of the stats (search_index.py; files.search) and, optional, streets-<ISO>-<BUILD>.sqlite.gz (street_index.py;
+country of the stats (search_index.py; files.search; not for "search": false in config/regions.json) and, optional, streets-<ISO>-<BUILD>.sqlite.gz (street_index.py;
 files.streets: a country without one keeps its entry of --previous).
+<ISO>-missing.json (build_region.py could not read all units) instead of the two JSON files: the country keeps its
+statistics, regions and search file of the --previous release; no such release stops the build.
 files.terrain is carried over unchanged from --previous: terrain.yml builds the terrain rasters, not weekly.yml.
 Writes in DIR: stats-<BUILD>.json, regions-<BUILD>.json, manifest.json.
 --terrain-only (terrain.yml): DIR holds the terrain-<ISO>-<BUILD>.pmtiles (build_terrain.py) of the countries whose build
@@ -24,6 +26,15 @@ from tile_stats import pmtiles_metadata  # standard library only too
 
 NE_URL = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_countries.geojson"
 SCHEMA_VERSION = 1
+# Countries that the 1:110m file above lacks: CONTINENT of Natural Earth's 1:10m file (public domain, 2026-12-29), except
+# its "Seven seas" islands, which are put to the continent of their SUBREGION there (SC, MU, SH, MV)
+SMALL_COUNTRIES = {iso: continent for continent, isos in {
+    "Europe": "AD AX FO GG GI IM JE LI MC MT SM VA",
+    "Asia": "BH HK MO MV SG",
+    "Africa": "CV KM MU SC SH ST",
+    "North America": "AG AI AW BB BL BM CW DM GD KN KY LC MF MS PM SX TC VC VG VI",
+    "Oceania": "AS CK FM GU KI MH MP NF NR NU PF PN PW TO TV WF WS",
+}.items() for iso in isos.split()}
 # App service switches: endpoint URL = on, null = off (Nominatim usage policy). Set by .github/workflows/services.yml
 SERVICES = {"reverse_geocode": "https://nominatim.openstreetmap.org/reverse"}
 # Manifest key -> file name prefix of the PMTiles files (regions file: bytes per file)
@@ -34,7 +45,7 @@ def continents():
     """ISO alpha-2 -> continent from Natural Earth (public domain). Q6: whole country in one continent."""
     with urllib.request.urlopen(NE_URL, timeout=60) as r:
         data = json.load(r)
-    out = {}
+    out = dict(SMALL_COUNTRIES)
     for f in data["features"]:
         p = f["properties"]
         iso = p.get("ISO_A2_EH") if p.get("ISO_A2") in (None, "-99") else p.get("ISO_A2")
@@ -111,6 +122,37 @@ def write_regions(work, build, isos, name):
         json.dump({"schema_version": SCHEMA_VERSION, "build": build, "cover_zoom": COVER_ZOOM, "regions": regions},
                   f, ensure_ascii=False, separators=(",", ":"))
     print(f"{name}: {len(regions)} regions, {os.path.getsize(os.path.join(work, name)):,} bytes")
+
+
+def keep_previous(work, previous):
+    """Countries with <ISO>-missing.json: writes their stats and regions files from the release of the previous manifest.
+    Returns them."""
+    isos = [os.path.basename(p)[:-len("-missing.json")] for p in sorted(glob.glob(os.path.join(work, "*-missing.json")))]
+    if not isos:
+        return isos
+    old = {}
+    for key in ("stats", "regions"):
+        entry = previous_entry(previous, key)
+        assert entry, f"units missing for {isos} and no previous release to keep their statistics from"
+        with urllib.request.urlopen(entry["url"], timeout=60) as r:
+            data = r.read()
+        assert hashlib.sha256(data).hexdigest() == entry["sha256"], f"{entry['url']}: wrong SHA-256"
+        old[key] = json.loads(data)
+    for iso in isos:
+        stats = [c for c in old["stats"]["countries"] if c["iso"] == iso]
+        regions = [r for r in old["regions"]["regions"] if iso in (r["code"], r["parent"])]
+        assert stats and regions, f"units missing for {iso} and the previous release does not have it"
+        for name, data in (("stats", stats[0]), ("regions", regions)):
+            with open(os.path.join(work, f"{iso}-{name}.json"), "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False)
+        print(f"::warning::{iso}: units missing in this build, statistics, regions and search file kept from build {old['stats']['build']}")
+    return isos
+
+
+def without_search():
+    """Countries that config/regions.json builds without a search file ("search": false); every other one must have it."""
+    with open(Path(__file__).parent.parent / "config" / "regions.json", encoding="utf-8") as f:
+        return {r["iso"] for r in json.load(f)["regions"] if r.get("search") is False}
 
 
 def asset(work, base, name):
@@ -206,6 +248,7 @@ def main():
         update_terrain(a.work, a.build, base, a.previous)
         return
 
+    kept = keep_previous(a.work, a.previous)
     cmap = continents()
     countries = []
     for p in sorted(glob.glob(os.path.join(a.work, "*-stats.json"))):
@@ -253,8 +296,13 @@ def main():
     if a.rd5:  # additive too (app 0.25.0+); no url/bytes: one entry for many files
         files["routing"] = routing(a.rd5, base)
     # Offline search (vault "70 - Design/71 - Search" §3.2), additive: one file per country of the stats; a missing one
-    # fails the build. schema = the search file schema (PRAGMA user_version), not the manifest schema_version
-    files["search"] = {"schema": SEARCH_SCHEMA, "countries": {iso: asset(a.work, base, f"search-{iso}-{a.build}.sqlite.gz") for iso in isos}}
+    # fails the build unless the country is configured without search. schema = the search file schema (PRAGMA user_version),
+    # not the manifest schema_version
+    no_search = without_search()
+    old_search = (previous_entry(a.previous, "search") or {}).get("countries", {}) if kept else {}
+    files["search"] = {"schema": SEARCH_SCHEMA, "countries": {
+        iso: old_search[iso] if iso in kept and iso in old_search else asset(a.work, base, f"search-{iso}-{a.build}.sqlite.gz")
+        for iso in isos if iso not in no_search}}
     # files.streets: the same shape and schema, a file of its own, so apps that only read files.search never see kind 200.
     # Optional: must never stop a build
     st = streets(a.work, a.build, isos, base, previous_entry(a.previous, "streets"))
