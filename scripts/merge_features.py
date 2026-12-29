@@ -1,7 +1,8 @@
 """Merge per-region protected-area (or bike lane) GeoJSONSeq files into one, exactly one feature per osm_id.
 
 Geofabrik extracts overlap at country borders: ways and multipolygons that cross a border are complete (identical)
-in both extracts, so any copy is right (the longest line = most vertices is kept). Routes are merged by
+in both extracts, so any copy is right (the longest line = most vertices is kept). Only countries (protected areas) differs:
+the kept copy gets the codes of all copies, "HU,SK" in alphabetical order. Routes are merged by
 route_segments.py.
 
 Usage: merge_features.py OUT IN [IN ...]
@@ -28,7 +29,13 @@ def main(out, inputs):
                     else:
                         dups.setdefault(osm_id, []).append(line)
         for copies in dups.values():  # insertion order: same input gives the same output
-            o.write(max(copies, key=len) + "\n"); written += 1
+            line = max(copies, key=len)
+            codes = {c for copy in copies for c in json.loads(copy)["properties"].get("countries", "").split(",") if c}
+            if codes:
+                feature = json.loads(line)
+                feature["properties"]["countries"] = ",".join(sorted(codes))
+                line = json.dumps(feature, ensure_ascii=False)
+            o.write(line + "\n"); written += 1
     # Check: one feature per osm_id
     assert written == len(count), f"wrote {written} features for {len(count)} osm_ids"
     print(f"{out}: {written} features from {sum(count.values())} ({len(dups)} osm_ids in more than one region merged)",

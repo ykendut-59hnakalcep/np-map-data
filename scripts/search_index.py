@@ -34,7 +34,7 @@ ROUTE_NET = {"iwn": 220, "nwn": 200, "rwn": 160, "lwn": 110}  # none: 90
 POI = {32: 100, 40: 140, 41: 120, 42: 90, 43: 110, 44: 120, 45: 110, 46: 100, 47: 80, 48: 130, 50: 90, 51: 110,
        52: 120, 53: 120, 54: 110, 60: 110, 61: 140, 62: 140, 63: 130, 64: 140, 65: 120, 66: 110, 67: 100, 68: 120,
        69: 110, 70: 110, 80: 120, 81: 100, 82: 100}
-EXTRA = ("cat", "cover", "ele", "ref", "net", "km")  # places.extra keys (the rest are importance inputs)
+EXTRA = ("cat", "cover", "area_km2", "website", "wikipedia", "ele", "ref", "net", "km")  # places.extra keys (the rest are importance inputs)
 DDL = """
 PRAGMA journal_mode = DELETE;
 PRAGMA user_version = 1;

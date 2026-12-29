@@ -6,7 +6,9 @@ and "Map layers" section 6 (property contract).
 
 Outputs (in --out):
   <iso>-features.geojsonseq   one feature per protected area (OSM object), input for tippecanoe; cover_box (regions.py)
-                              is the z10 tile rectangle a park pack downloads
+                              is the z10 tile rectangle a park pack downloads; area_km2, website and wikipedia are for the
+                              park card (vault decision "2026-12-29 Park size and links in the tiles"); countries = <iso> when
+                              the country's area_count counts the area (merge_features.py joins the codes of all regions)
   <iso>-route-ways.geojsonseq one line feature per member way of a route=hiking|foot relation:
                               {way, routes: {osm_id: 1 along the way / -1 against / 0 unknown}};
                               scripts/route_segments.py turns all regions' ways into the tippecanoe input
@@ -23,7 +25,7 @@ Outputs (in --out):
   <iso>-search.jsonl          offline search input (vault "70 - Design/71 - Search" §3.1), one row per object whose point
                               lies in the country: {osm, kind, name: {name, name:xx}, alt: [indexed-only names], lon, lat,
                               bbox: [w, s, e, n] or null, sub: ISO 3166-2 or null, extra: {pop, ele, wd, cat, cover, km2,
-                              ref, net, km, len}}. Every hiking route with ways has a row (unnamed ones too: superroute
+                              area_km2, website, wikipedia, ref, net, km, len}}. Every hiking route with ways has a row (unnamed too: superroute
                               children); scripts/search_index.py merges the regions and writes the SQLite files
   <iso>-search-supers.json    {osm_id: {name, alt, ref, net, wd, children: [osm_id]}} of hiking superroutes, route_master
                               relations and hiking routes made of relations only (resolved by search_index.py)
@@ -86,6 +88,12 @@ SEARCH_KEYS = ("place", "natural", "tourism", "historic", "amenity", "man_made",
 ROUTE_KIND = 20
 PROTECTED_KIND = 10
 GEOD = Geod(ellps="WGS84")
+# Park card links: untrusted OSM text that the app opens in a browser. No user info ("https://known.org@other.org"),
+# backslash, space, quote or angle bracket. OSM cuts values at 255 characters, so a value that long is a broken link.
+WEBSITE_KEYS = ("website", "contact:website", "url")
+WEBSITE = re.compile(r'https?://[\w-]+(?:\.[\w-]+)+(?::\d{1,5})?(?:[/?#][^\s\\"<>]*)?')
+WIKIPEDIA = re.compile(r"([a-z]{2,3}(?:-[a-z]{2,10})*:[^\s:#<>\[\]{}|][^#<>\[\]{}|]*)(?:#.*)?")
+MAX_LINK = 250
 
 
 def known_color(value):
@@ -150,6 +158,27 @@ def names(t, props):
         if v:
             props["name:" + lang] = v
     return props
+
+
+def website(t):
+    """First valid http(s) address of website, contact:website, url (the first one of a ;-separated list), else None."""
+    for key in WEBSITE_KEYS:
+        v = re.split(r"\s*;\s*(?=https?://)", (t.get(key) or "").strip())[0]
+        if len(v) <= MAX_LINK and v.isprintable() and WEBSITE.fullmatch(v):  # isprintable: no control or invisible characters
+            return v
+    return None
+
+
+def wikipedia(t):
+    """The wikipedia tag as "<lang>:<article>" without a #section, else None (full URLs, no language code)."""
+    v = (t.get("wikipedia") or "").strip()
+    m = WIKIPEDIA.fullmatch(v) if len(v) <= MAX_LINK and v.isprintable() else None
+    return m.group(1).strip() if m else None
+
+
+def two_digits(v):
+    """v rounded to 2 significant digits (1342.8 -> 1300, 0.01234 -> 0.012)."""
+    return float(f"{v:.2g}")
 
 
 def search_names(t):
@@ -346,6 +375,7 @@ class Collector(osmium.SimpleHandler):
                     g = g or wkb.loads(self.wkb.create_multipolygon(a), hex=True)
                     osm_id = ("w" if a.from_way() else "r") + str(a.orig_id())
                     props = names(t, {"category": cat, "osm_id": osm_id})
+                    props.update({k: v for k, v in (("website", website(t)), ("wikipedia", wikipedia(t))) if v})
                     self.areas.append((osm_id, cat, props, g))
                     self.area_names[osm_id] = (search_names(t), 1 if t.get("wikidata") else 0)
                     protected = True
@@ -509,7 +539,8 @@ def write_search(out, iso, found, h, hiking, km2s, subs):
             except shapely.errors.GEOSException:  # invalid polygon (stats use make_valid too)
                 p = shapely.make_valid(g).representative_point()
             rows.append(search_row(osm_id, PROTECTED_KIND, {}, p.x, p.y, g.bounds,
-                                   {"cat": cat, "cover": cover_box(g), "km2": km2, **({"wd": 1} if wd else {})}))
+                                   {"cat": cat, "cover": cover_box(g), "km2": km2, **({"wd": 1} if wd else {}),
+                                    **{k: props[k] for k in ("area_km2", "website", "wikipedia") if k in props}}))
             rows[-1].update(name=shown, alt=alt)
     for rid, (props, way_ids) in hiking.items():
         lines = [h.ways[w] for w in dict.fromkeys(way_ids) if w in h.ways]
@@ -569,11 +600,6 @@ def main():
     print(f"{args.iso}: {len(h.areas)} protected areas, {len(h.admin)} admin units with ISO3166-2, "
           f"{len(routes['route'])} hiking/foot and {len(routes['cycling'])} bicycle/mtb route relations", file=sys.stderr)
 
-    # Features for tippecanoe (WGS84, one per OSM object, Map layers section 6); cover_box for park packs, not in the stats
-    with open(out / f"{args.iso}-features.geojsonseq", "w", encoding="utf-8") as f:
-        for _, _, props, g in h.areas:
-            f.write(json.dumps({"type": "Feature", "properties": {**props, "cover_box": cover_box(g)}, "geometry": shapely.geometry.mapping(g)}, ensure_ascii=False) + "\n")
-
     for prefix, rs in routes.items():
         write_routes(out, args.iso, prefix, rs, h.ways)
     write_lanes(out, args.iso, lanes, h.ways)
@@ -589,11 +615,25 @@ def main():
     # A gap in the mainland coastline turns the whole country into sea; the largest real share is HR, about 36 %
     if km2(sea_ea) > 0.5 * km2(country_ea):
         sys.exit(f"{args.iso}: {km2(sea_ea):,.0f} of {km2(country_ea):,.0f} km2 is sea: broken coastline, its land area would be wrong")
-    items_ea, records = [], []
-    for osm_id, cat, props, g in h.areas:
-        gea = shapely.make_valid(ea(g))
-        items_ea.append((cat, gea))
-        records.append({**props, "area_km2": round(km2(gea), 3)})
+    # Features for tippecanoe (WGS84, one per OSM object, Map layers section 6); cover_box for park packs, not in the stats.
+    # area_km2: whole object (never clipped to a tile or country); 2 significant digits in props (tiles, search), 3 decimals
+    # in records (stats)
+    items_ea, records, counted = [], [], set()
+    in_country = shapely.prepared.prep(country_ea)
+    with open(out / f"{args.iso}-features.geojsonseq", "w", encoding="utf-8") as f:
+        for osm_id, cat, props, g in h.areas:
+            gea = shapely.make_valid(ea(g))
+            items_ea.append((cat, gea))
+            records.append({**props, "area_km2": round(km2(gea), 3)})
+            if gea.area > 0:
+                props["area_km2"] = two_digits(km2(gea))
+            tile_props = {**props, "cover_box": cover_box(g)}
+            if in_country.intersects(gea):  # the area_count rule of unit_stats, asserted below
+                tile_props["countries"] = args.iso
+                counted.add(osm_id)
+            f.write(json.dumps({"type": "Feature", "properties": tile_props, "geometry": shapely.geometry.mapping(g)}, ensure_ascii=False) + "\n")
+    print(f"{args.iso}: of {len(records)} protected areas {sum('website' in r for r in records)} with website, "
+          f"{sum('wikipedia' in r for r in records)} with wikipedia", file=sys.stderr)
 
     # Subdivisions (Q5): first-level ISO 3166-2 units
     levels = sorted({lvl for lvl, *_ in h.admin})
@@ -608,6 +648,7 @@ def main():
 
     # Checks (data-pipeline agent rule: small sanity check in every script)
     assert stats["area_count"] > 0, "no protected areas"
+    assert len(counted) == stats["area_count"], f"{len(counted)} areas with countries={args.iso}, area_count {stats['area_count']}"
     assert 0 < stats["protected_ratio"] < 1, f"ratio out of range: {stats['protected_ratio']}"
     assert abs(sum(stats["by_category_km2"].values()) - stats["protected_area_km2"]) < 0.01 * max(stats["protected_area_km2"], 1), "category sum != total"
     for s in stats["subdivisions"]:

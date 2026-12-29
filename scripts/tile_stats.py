@@ -2,10 +2,14 @@
 largest tile with z/x/y.
 
 Usage: tile_stats.py FILE.pmtiles [...]
+       tile_stats.py --complete FILE.pmtiles   fails when tippecanoe dropped features or detail to keep a tile under its
+                                               500 KB limit (it only warns), so such a file is never published
 Sizes are the stored (compressed) tile bytes, i.e. what the app downloads per tile. A tile shared by several tile ids
 (run length) is counted once per id.
 """
-import gzip, math, os, struct, sys
+import gzip, json, math, os, struct, sys
+
+WARN_BYTES = 485_000  # GitHub warning before the limit stops the build
 
 
 def varints(buf):
@@ -68,6 +72,32 @@ def tiles(path):
         yield from entries(f, {"leaf_off": leaf_off, "icomp": b[97]}, root_off, root_len)
 
 
+def pmtiles_metadata(path):
+    """JSON metadata of a PMTiles v3 file (gzip or uncompressed)."""
+    with open(path, "rb") as f:
+        head = f.read(127)
+        assert head[:7] == b"PMTiles" and head[7] == 3, f"{path}: not PMTiles v3"
+        meta_off, meta_len = struct.unpack_from("<2Q", head, 24)
+        f.seek(meta_off)
+        raw = f.read(meta_len)
+    return json.loads(gzip.decompress(raw) if head[97] == 2 else raw)
+
+
+def check_complete(path):
+    """Exits when tippecanoe had to shrink a tile: its metadata "strategies" lists per zoom what it did. tiny_polygons
+    (areas below a pixel drawn as one) is normal at low zooms; anything else means lost features or detail."""
+    strategies = pmtiles_metadata(path).get("strategies")
+    if not strategies:  # a tippecanoe that no longer writes them would make this check pass blindly
+        sys.exit(f"{path}: no tippecanoe strategies in the metadata, cannot tell whether features were dropped")
+    lost = {f"z{z}": s for z, s in enumerate(strategies) if set(s) - {"tiny_polygons"}}
+    if lost:
+        sys.exit(f"{path}: tiles over the size limit, features or detail lost: {lost}")
+    size = max(n for _, _, n in tiles(path))
+    print(f"{path}: no features dropped, largest tile {size:,} bytes")
+    if size > WARN_BYTES:
+        print(f"::warning::{path}: largest tile {size:,} bytes is near the 500,000 byte limit (vault decision \"2026-12-29 Park size and links in the tiles\")")
+
+
 def stats(path):
     per = {}  # zoom -> [tiles, bytes, (largest, "z/x/y"), [sizes]]
     for tid, _, n in tiles(path):
@@ -87,5 +117,8 @@ def stats(path):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--complete"]:
+        check_complete(sys.argv[2])
+        sys.exit()
     for p in sys.argv[1:]:
         stats(p)

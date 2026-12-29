@@ -4,6 +4,9 @@ and r5's direction unknown (its other member way is outside XX). route_segments.
 Search input of XX: a shorter copy of r5 reaching further east (search_index.py keeps HU's longer copy and joins the
 bboxes), a copy of HU's peak row (one row per osm id: the first region, HU, keeps it) and XX's own village.
 
+Protected areas of XX: Landscape B, counted in both countries (merge_features.py must join the codes), and Outside E, which
+only XX counts.
+
 Usage: make_border.py WORK_DIR   (after build_region.py on tests/make_fixture.py output)
 """
 import json, os, sys
@@ -20,6 +23,12 @@ with open(os.path.join(work, "XX-route-ways.geojsonseq"), "w", encoding="utf-8")
     f.write(json.dumps(wb) + "\n")
 with open(os.path.join(work, "XX-route-rels.json"), "w", encoding="utf-8") as f:
     json.dump(xx, f, ensure_ascii=False)
+with open(os.path.join(work, "HU-features.geojsonseq"), encoding="utf-8") as f:
+    parks = [a for a in map(json.loads, f) if a["properties"]["name"] in ("Landscape B", "Outside E")]
+with open(os.path.join(work, "XX-features.geojsonseq"), "w", encoding="utf-8") as f:
+    for a in parks:
+        a["properties"]["countries"] = "XX"
+        f.write(json.dumps(a, ensure_ascii=False) + "\n")
 with open(os.path.join(work, "HU-search.jsonl"), encoding="utf-8") as f:
     hu = {r["osm"]: r for r in map(json.loads, f)}
 peak = next(r for r in hu.values() if r["kind"] == 30)
