@@ -299,7 +299,8 @@ def main():
     # fails the build unless the country is configured without search. schema = the search file schema (PRAGMA user_version),
     # not the manifest schema_version
     no_search = without_search()
-    old_search = (previous_entry(a.previous, "search") or {}).get("countries", {}) if kept else {}
+    old_search = previous_entry(a.previous, "search") or {}
+    old_search = old_search["countries"] if kept and old_search.get("schema") == SEARCH_SCHEMA else {}   # never an old file under a new schema
     files["search"] = {"schema": SEARCH_SCHEMA, "countries": {
         iso: old_search[iso] if iso in kept and iso in old_search else asset(a.work, base, f"search-{iso}-{a.build}.sqlite.gz")
         for iso in isos if iso not in no_search}}

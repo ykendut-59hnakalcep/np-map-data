@@ -64,7 +64,7 @@ Why links only from z7 (tile-join on data-20261228-36 with the OSM tags of 2026-
 
 Measure without publishing: `gh workflow run weekly.yml --ref <branch> -f dry_run=true` (builds everything, prints sizes, no release, no commit).
 
-Boundaries: `config/units.json` lists the ISO 3166-2 units every country must have (from our own earlier builds). `build_region.py` stops when one is missing (its statistics would be wrong), uses the union of the units when only the country boundary is missing, and prints every boundary it could not read with the reason. A country without an entry is not checked: its first run prints the list to add.
+Boundaries: `config/units.json` lists the ISO 3166-2 units every country must have (from our own earlier builds). When one is missing, `build_region.py` still builds the country's map files, and `publish.py` keeps its statistics, regions and search file of the previous release with a warning (it stops when there is no earlier result). `build_region.py` uses the union of the units when only the country boundary is missing, and prints every boundary it could not read with the reason. A country without an entry is not checked: its first run prints the list to add.
 
 Measure large countries (BR, RU, CA, US): `.github/workflows/measure-large.yml` runs `scripts/measure_large.sh` per country with the weekly scripts and keeps only tables (time, memory, disk, sizes); no release, no manifest change. `AREA_FILTER=config/areas-low-zoom.json` tries other tippecanoe settings for the areas (trial only, `weekly.yml` does not use it). Started by a tag `measure-large-<ISO codes>-<number>`, e.g. `measure-large-BR-RU-CA-US-1`, or manually once it is on `main`.
 
