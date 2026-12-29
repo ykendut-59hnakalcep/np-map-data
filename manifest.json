@@ -123,52 +123,58 @@
       "tile_size": 256,
       "countries": {
         "AT": {
-          "name": "terrain-AT-20261228-35.pmtiles",
-          "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261228-35/terrain-AT-20261228-35.pmtiles",
-          "bytes": 41332526,
-          "sha256": "255e629902eded2a6ad6c93f8c12214d570217b71af773044cddcfce7e6471da"
+          "name": "terrain-AT-20261229-3.pmtiles",
+          "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-terrain-20261229-3/terrain-AT-20261229-3.pmtiles",
+          "bytes": 41332525,
+          "sha256": "cee2e1840aa4360b5c0b643615d0ce47ab4d825fdec3f8e4de18d4cd76182863"
         },
         "CZ": {
-          "name": "terrain-CZ-20261228-35.pmtiles",
-          "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261228-35/terrain-CZ-20261228-35.pmtiles",
-          "bytes": 32858283,
-          "sha256": "9ef811908ef77fda19c1a207259f8e20780da4ac7a73b32d42c9722420f6e620"
+          "name": "terrain-CZ-20261229-3.pmtiles",
+          "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-terrain-20261229-3/terrain-CZ-20261229-3.pmtiles",
+          "bytes": 32858282,
+          "sha256": "f017604a2d510a4bc1231db0dfbb5b28bf50069bb15ae3372af85992aa9f5ba4"
+        },
+        "DE": {
+          "name": "terrain-DE-20261229-3.pmtiles",
+          "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-terrain-20261229-3/terrain-DE-20261229-3.pmtiles",
+          "bytes": 145887169,
+          "sha256": "31d905dd4f49b73f14a819f8946c699c0f576e830978c7993070abcca9893d99"
         },
         "HR": {
-          "name": "terrain-HR-20261228-35.pmtiles",
-          "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261228-35/terrain-HR-20261228-35.pmtiles",
-          "bytes": 17497299,
-          "sha256": "31120021b2f9cae42b6109498c8260fc69ec290cd5875dfd2cf37be1785e44f9"
+          "name": "terrain-HR-20261229-3.pmtiles",
+          "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-terrain-20261229-3/terrain-HR-20261229-3.pmtiles",
+          "bytes": 17497298,
+          "sha256": "bacb0af2d2ded2468122da0f0da96a32c2769549e2fbcc136ee6d775f4dfc1b6"
         },
         "HU": {
-          "name": "terrain-HU-20261228-35.pmtiles",
-          "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261228-35/terrain-HU-20261228-35.pmtiles",
-          "bytes": 20576545,
-          "sha256": "f1f7a8d69f48ede5176a19281b891571e32cd4d7db5905ffed05869124c7b62a"
+          "name": "terrain-HU-20261229-3.pmtiles",
+          "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-terrain-20261229-3/terrain-HU-20261229-3.pmtiles",
+          "bytes": 20576544,
+          "sha256": "d71ed29971ffae256d7d956bd4044e5050be895906b50564a36cb20b43df6552"
         },
         "PL": {
-          "name": "terrain-PL-20261228-35.pmtiles",
-          "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261228-35/terrain-PL-20261228-35.pmtiles",
-          "bytes": 103100193,
-          "sha256": "acdb747df9bf67feec8b71e47e1476e6ae456ad5ba430c8927b7223414cbb6f1"
+          "name": "terrain-PL-20261229-3.pmtiles",
+          "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-terrain-20261229-3/terrain-PL-20261229-3.pmtiles",
+          "bytes": 103100192,
+          "sha256": "16b281f15f947a0ee871eb8512716d099150601d9d9d0374e0c666f66ce3b239"
         },
         "RO": {
-          "name": "terrain-RO-20261228-35.pmtiles",
-          "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261228-35/terrain-RO-20261228-35.pmtiles",
-          "bytes": 54512591,
-          "sha256": "836486bd0a3f1def1b4f5217973b11bce029cc2a6617c30c265a81b81bc20670"
+          "name": "terrain-RO-20261229-3.pmtiles",
+          "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-terrain-20261229-3/terrain-RO-20261229-3.pmtiles",
+          "bytes": 54512590,
+          "sha256": "13ddb130e963b8dfca172e1456d3f77a59bc3218f0a258f8e97daee87c9cf60e"
         },
         "SI": {
-          "name": "terrain-SI-20261228-35.pmtiles",
-          "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261228-35/terrain-SI-20261228-35.pmtiles",
-          "bytes": 10682376,
-          "sha256": "40781a2e73737abd0bcca1056782574c69f3395b46a875ef330114d4fda84b28"
+          "name": "terrain-SI-20261229-3.pmtiles",
+          "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-terrain-20261229-3/terrain-SI-20261229-3.pmtiles",
+          "bytes": 10682375,
+          "sha256": "0973355b1b7196a3dfa3681404b7bed6ba50794af3d6c55ecd4f969c090af9f1"
         },
         "SK": {
-          "name": "terrain-SK-20261228-35.pmtiles",
-          "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-20261228-35/terrain-SK-20261228-35.pmtiles",
-          "bytes": 19579502,
-          "sha256": "ae1d713c13bc0c8be6cc028dad1ffb599f8c6c61cef13bd5ef058a75ff865995"
+          "name": "terrain-SK-20261229-3.pmtiles",
+          "url": "https://github.com/ykendut-59hnakalcep/np-map-data/releases/download/data-terrain-20261229-3/terrain-SK-20261229-3.pmtiles",
+          "bytes": 19579501,
+          "sha256": "11b58118d2537149fb23f83e744826f0c339d9e081f61be45daa974d9f65e351"
         }
       }
     }
