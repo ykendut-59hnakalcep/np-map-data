@@ -17,7 +17,7 @@ DEADLINE=$((NOW + BUDGET * 60))
 TMP=$OUT/streets-tmp LOG=$OUT/streets.log
 OK=0 ALL=0 BYTES=0 PEAK=0
 printf '| Street file | Seconds | Bytes | Peak MiB | Result |\n|---|---|---|---|---|\n' > "$OUT/streets.md"
-while read -r ISO _; do
+while read -r ISO _ || [ -n "$ISO" ]; do
   echo "::group::streets $ISO"
   START=$(date +%s) FILE=streets-$ISO-$BUILD.sqlite.gz SIZE=- RESULT=ok
   LEFT=$((DEADLINE - START))
