@@ -13,12 +13,13 @@ succeeded; writes DIR/manifest.json = --previous with only files.terrain changed
 other country keeps its previous entry (a failed build keeps last month's file).
 Asset URLs are versioned and never reused (vault decision "2026-12-08 PMTiles hosting with versioned URLs").
 """
-import argparse, glob, gzip, hashlib, json, os, struct, urllib.parse, urllib.request
+import argparse, glob, hashlib, json, os, urllib.parse, urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
 from check_rd5 import read_rd5  # standard library only, as this module (services.yml imports it)
 from search_index import SCHEMA as SEARCH_SCHEMA  # standard library only too
+from tile_stats import pmtiles_metadata  # standard library only too
 
 NE_URL = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_countries.geojson"
 SCHEMA_VERSION = 1
@@ -109,17 +110,6 @@ def write_regions(work, build, isos, name):
         json.dump({"schema_version": SCHEMA_VERSION, "build": build, "cover_zoom": COVER_ZOOM, "regions": regions},
                   f, ensure_ascii=False, separators=(",", ":"))
     print(f"{name}: {len(regions)} regions, {os.path.getsize(os.path.join(work, name)):,} bytes")
-
-
-def pmtiles_metadata(path):
-    """JSON metadata of a PMTiles v3 file (gzip or uncompressed)."""
-    with open(path, "rb") as f:
-        head = f.read(127)
-        assert head[:7] == b"PMTiles" and head[7] == 3, f"{path}: not PMTiles v3"
-        meta_off, meta_len = struct.unpack_from("<2Q", head, 24)
-        f.seek(meta_off)
-        raw = f.read(meta_len)
-    return json.loads(gzip.decompress(raw) if head[97] == 2 else raw)
 
 
 def asset(work, base, name):

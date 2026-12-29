@@ -33,6 +33,25 @@ assert route_color({"osmc:symbol": "red:white:red_bar", "colour": "blue", "jel":
 assert distance_km("12,5 km") == 12.5 and distance_km("800 m") == 0.8 and distance_km("3") == 3.0
 assert distance_km("1 mi") == 1.61 and distance_km("about 5 km") is None and distance_km(None) is None
 
+# Park card links (untrusted, opened in a browser): http(s) only, first valid key, first of a ;-list; no user info, white
+# space, control or invisible characters, backslash, quotes; 255 characters = cut off by OSM
+from build_region import two_digits, website, wikipedia  # noqa: E402
+for ok in ("https://www.bnpi.hu/hu", "http://a-b.example:8080?id=1&x=2,3", "https://münchen.example/ä(b)#c", "https://a.example/" + "x" * 232):
+    assert website({"website": ok}) == ok, ok
+for bad in ("www.bnpi.hu", "javascript:alert(1)", "intent://a.example/#Intent;end", "file:///sdcard/x", "ftp://a.example", "https://", "https://localhost/",
+            "https://known.example@other.example/", "https://a.example\\@b.example", "https://a.example/a b", "https://a.example/\n", "https://a.example/a\nb",
+            "https://a.example/\u202ex", "https://a.example/\x00", 'https://a.example/"x', "https://a.example/<x>", "https://a.example/" + "x" * 233, ""):
+    # surrounding white space is the only thing repaired
+    assert website({"website": bad}) == ("https://a.example/" if bad == "https://a.example/\n" else None), bad
+assert website({"website": "www.a.example", "contact:website": "https://b.example", "url": "https://c.example"}) == "https://b.example"
+assert website({"url": "https://a.example/1;https://b.example/2"}) == "https://a.example/1" and website({}) is None
+assert website({"url": "https://a.example/1;jsessionid=2"}) == "https://a.example/1;jsessionid=2"
+assert [wikipedia({"wikipedia": v}) for v in ("hu:Bükki Nemzeti Park", "de:Urseetal#Naturschutzgebiet", "be-tarask:A: b", "hu: A")] == \
+    ["hu:Bükki Nemzeti Park", "de:Urseetal", "be-tarask:A: b", None]
+assert not any(wikipedia({"wikipedia": v}) for v in ("Bükki Nemzeti Park", "https://hu.wikipedia.org/wiki/A", "HU:A", "hu:", "hu:#A", "hu:A<b>", "hu:A\nb",
+                                                     "hu:A\u200b", "hu.evil.example/x:A", "hu:" + "A" * 248, "")) and wikipedia({}) is None
+assert [two_digits(v) for v in (1342.8, 0.01234, 0.996, 99.6, 7)] == [1300, 0.012, 1, 100, 7]
+
 # Offline search rules (vault "70 - Design/71 - Search"). Fold vectors: byte-identical file in np-map
 # (app/src/test/resources/fold_vectors.tsv); both tests assert FOLD_VECTORS_SHA256, so a one-sided edit fails
 import hashlib  # noqa: E402
@@ -103,11 +122,23 @@ s = unit_stats(shapely.box(0, 0, 1e4, 1e4), shapely.box(5e3, 0, 1e4, 1e4),
 assert (s["land_area_km2"], s["protected_area_km2"], s["protected_ratio"], s["area_count"]) == (50.0, 1.0, 0.02, 2), s
 assert s["by_category_km2"] == {"II": 1.0, "V": 0.0} and [r["osm_id"] for r in s["largest"]] == ["r1", "r2"], s
 areas = read_seq("HU-features.geojsonseq")
-assert len(areas) == 3 and "Cultural C (excluded)" not in {a["properties"].get("name") for a in areas.values()}
+assert len(areas) == 4 and "Cultural C (excluded)" not in {a["properties"].get("name") for a in areas.values()}
 # cover_box (park packs): z10 tiles of the area's bounds plus one tile around, "x_first,y_first,x_last,y_last". Park A
 # 19.2-19.6 x 47.2-47.6 lies in columns 566-567 (566.6, 567.8) and rows 357-359 (357.7, 359.3)
 boxes = {a["properties"]["name"]: a["properties"]["cover_box"] for a in areas.values()}
-assert boxes == {"Park A": "565,356,568,360", "Landscape B": "566,355,571,359", "Reserve D": "569,355,572,358"}, boxes
+assert boxes == {"Park A": "565,356,568,360", "Landscape B": "566,355,571,359", "Reserve D": "569,355,572,358",
+                 "Outside E": "571,357,573,360"}, boxes
+
+# Park card: whole-object area, 2 significant digits, the same number as the search file; links only when valid
+card = {a["properties"]["name"]: {k: a["properties"].get(k) for k in ("area_km2", "website", "wikipedia")} for a in areas.values()}
+assert card == {"Park A": {"area_km2": 1300, "website": "https://park-a.example/a?x=1", "wikipedia": "hu:Park A (Tájegység)"},
+                "Landscape B": {"area_km2": 3300, "website": None, "wikipedia": None},
+                "Reserve D": {"area_km2": 330, "website": None, "wikipedia": None},
+                "Outside E": {"area_km2": 84, "website": None, "wikipedia": None}}, card
+# countries: exactly the areas area_count counts; Outside E lies in the extract but not in the country
+countries = {a["properties"]["name"]: a["properties"].get("countries") for a in areas.values()}
+assert countries == {"Park A": "HU", "Landscape B": "HU", "Reserve D": "HU", "Outside E": None}, countries
+assert sum(c == "HU" for c in countries.values()) == st["area_count"]
 
 # Routes (Q10, G21): bicycle/mtb only in the cycling files, super-route without ways skipped, repeated member used
 # once, colour fallbacks
@@ -213,6 +244,7 @@ assert 20.4 < castle[1]["lon"] < 20.45 and 47.4 < castle[1]["lat"] < 47.45 and c
 pa = named["Park A"][0]
 assert pa["alt"] == ["Park A Nemzeti Park"] and pa["name"] == {"name": "Park A", "name:hu": "A park"}, pa
 assert pa["extra"]["cat"] == "II" and pa["extra"]["cover"] == "565,356,568,360" and near(pa["extra"]["km2"], 1342.8), pa
+assert {k: pa["extra"][k] for k in card["Park A"]} == card["Park A"], pa
 assert pa["bbox"] == [19.2, 47.2, 19.6, 47.6] and pa["osm"] == "w4", pa
 sroutes = {r["osm"]: r for r in srows if r["kind"] == 20}
 assert sorted(sroutes) == sorted(rels), sorted(sroutes)  # every hiking route with ways, named or not
@@ -226,12 +258,15 @@ assert sup == {"r8": {"name": {"name": "Super (no ways)"}, "alt": [], "ref": "OK
                "r24": {"name": {"name": "Master H"}, "alt": [], "ref": None, "net": None, "wd": 0, "children": ["r10", "r24"]}}, sup
 print("search input OK")
 
-# Merge (the CI test feeds HU-features twice): one feature per osm_id, same properties
+# Merge (the CI test feeds HU-features twice and XX's from tests/make_border.py): one feature per osm_id, same properties
+# but countries, which holds the codes of every region that counts the area
 if os.path.exists(os.path.join(work, "all.geojsonseq")):
     m = read_seq("all.geojsonseq")
     with open(os.path.join(work, "all.geojsonseq"), encoding="utf-8") as f:
         assert sum(1 for _ in f) == len(areas), "all.geojsonseq: duplicate osm_ids"
-    assert all(m[k]["properties"] == a["properties"] for k, a in areas.items())
+    assert {a["properties"]["name"]: a["properties"].get("countries") for a in m.values()} == \
+        {"Park A": "HU", "Landscape B": "HU,XX", "Reserve D": "HU", "Outside E": "XX"}, m
+    assert all({**m[k]["properties"], "countries": 0} == {**a["properties"], "countries": 0} for k, a in areas.items())
     print("all.geojsonseq OK")
 
 # Route segments (the CI test adds a neighbouring region XX from tests/make_border.py: border way wb with an extra
@@ -382,8 +417,9 @@ if os.path.exists(man_path):
     meta = json.loads(gzip.decompress(meta) if h[97] == 2 else meta)
     meta = json.loads(meta["json"]) if "json" in meta else meta  # MBTiles-style nesting, in case
     pa_fields = next(x["fields"] for x in meta["vector_layers"] if x["id"] == "protected_areas")
-    assert pa_fields.get("cover_box") == "String" and "category" in pa_fields, pa_fields
-    print("manifest, routes, cycling and bike lanes PMTiles OK; protected areas carry cover_box")
+    assert all(pa_fields.get(k) == "String" for k in ("category", "cover_box", "countries", "website", "wikipedia")), pa_fields
+    assert pa_fields.get("area_km2") == "Number", pa_fields
+    print("manifest, routes, cycling and bike lanes PMTiles OK; protected areas carry cover_box, countries and the park card data")
 
     # Regions file (files.regions): same regions as HU-regions.json plus bytes per PMTiles file, each checked against a
     # brute-force sum over all tiles (z >= 10 below a cover tile, z < 10 above one; identical tiles once). The fixture
@@ -474,7 +510,8 @@ if gzs:
     h = hits(con, "szentgyorgy")
     assert [(x["kind"], x["sub"], x["importance"], x["tier"], x["w"]) for x in h] == [(3, "HU-BB", 189, 0, None)], h
     h = hits(con, "park a")
-    assert (h[0]["osm"], h[0]["tier"], h[0]["importance"], h[0]["name_hu"], h[0]["extra"]) == ("w4", 0, 230, "A park", '{"cat":"II","cover":"565,356,568,360"}'), h
+    assert (h[0]["osm"], h[0]["tier"], h[0]["importance"], h[0]["name_hu"], h[0]["extra"]) == ("w4", 0, 230, "A park",
+        '{"cat":"II","cover":"565,356,568,360","area_km2":1300.0,"website":"https://park-a.example/a?x=1","wikipedia":"hu:Park A (Tájegység)"}'), h
     assert [x["tier"] for x in hits(con, "park a nemzeti")] == [1]  # official_name
     assert hits(con, "outside") == hits(con, "field h") == hits(con, "bus stop") == hits(con, "trail x") == [], "left out"
     assert hits(con, "K")[0]["osm"] in ("r13", "r5")  # one letter still matches (the app asks for 2)

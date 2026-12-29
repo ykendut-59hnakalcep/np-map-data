@@ -24,8 +24,10 @@ rel(way(ring(19, 47, 21, 48)), {"boundary": "administrative", "admin_level": "2"
 rel(way(ring(19, 47, 20, 48)), {"boundary": "administrative", "admin_level": "6", "ISO3166-2": "HU-AA", "name": "West"})
 rel(way(ring(20, 47, 21, 48)), {"boundary": "administrative", "admin_level": "6", "ISO3166-2": "HU-BB", "name": "East"})
 way(ring(19.2, 47.2, 19.6, 47.6), {"boundary": "national_park", "protect_class": "2", "name": "Park A", "name:hu": "A park",
-                                   "official_name": "Park A Nemzeti Park"})
-rel(way(ring(19.4, 47.4, 20.4, 47.8)), {"boundary": "protected_area", "protect_class": "5", "name": "Landscape B"})
+                                   "official_name": "Park A Nemzeti Park", "website": "www.park-a.example",
+                                   "contact:website": "https://park-a.example/a?x=1", "wikipedia": "hu:Park A (Tájegység)#Section"})
+rel(way(ring(19.4, 47.4, 20.4, 47.8)), {"boundary": "protected_area", "protect_class": "5", "name": "Landscape B",
+                                          "website": "javascript:alert(1)", "wikipedia": "https://hu.wikipedia.org/wiki/B"})
 way(ring(20.5, 47.1, 20.7, 47.3), {"boundary": "protected_area", "protect_class": "22", "name": "Cultural C (excluded)"})
 way(ring(20.6, 47.6, 20.8, 47.8), {"leisure": "nature_reserve", "name": "Reserve D"})
 # Routes (checked by tests/check_fixture.py): untagged member ways, shared way and node, repeated member
@@ -98,5 +100,7 @@ rels.append(f'<relation id="{rid[0]}" version="1"><member type="r" ref="10" role
 coast_mid = node(20.9, 47.5)
 way([node(20.9, 46.9), coast_mid], {"natural": "coastline"})
 way([coast_mid, node(20.9, 48.1)], {"natural": "coastline"})
+# In the extract but outside the country: drawn, not counted, so no countries property
+way(ring(21.2, 47.2, 21.3, 47.3), {"leisure": "nature_reserve", "name": "Outside E"})
 with open(sys.argv[1], "w", encoding="utf-8") as f:
     f.write('<?xml version="1.0" encoding="UTF-8"?><osm version="0.6">' + "".join(nodes + ways + rels) + "</osm>")

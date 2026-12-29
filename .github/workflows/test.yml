@@ -50,11 +50,17 @@ jobs:
 
       - name: Merge (areas twice, routes and search rows with a neighbouring region XX, as at a border), PMTiles (cycling too), search files, manifest with routing and terrain, check
         run: |
-          python scripts/merge_features.py work/all.geojsonseq work/HU-features.geojsonseq work/HU-features.geojsonseq
           python tests/make_border.py work
+          python scripts/merge_features.py work/all.geojsonseq work/HU-features.geojsonseq work/HU-features.geojsonseq work/XX-features.geojsonseq
           python scripts/route_segments.py work/all.routes.geojsonseq work
           ~/tippecanoe/tippecanoe -q -o work/protected-areas-test.pmtiles -l protected_areas \
-            -zg --drop-smallest-as-needed --extend-zooms-if-still-dropping --force work/all.geojsonseq
+            -zg --drop-smallest-as-needed --extend-zooms-if-still-dropping --force \
+            -j '{"protected_areas":["all",["attribute-filter","website",[">=","$zoom",7]],["attribute-filter","wikipedia",[">=","$zoom",7]]]}' \
+            work/all.geojsonseq  # same flags as weekly.yml
+          python scripts/tile_stats.py --complete work/protected-areas-test.pmtiles
+          # a tile limit the fixture cannot keep (-M, bytes): areas are dropped, so --complete must fail
+          ~/tippecanoe/tippecanoe -q -o work/over.pmtiles -l protected_areas -z5 -M 300 --drop-smallest-as-needed --force work/all.geojsonseq
+          if python scripts/tile_stats.py --complete work/over.pmtiles; then echo "accepted a file with dropped areas"; exit 1; fi
           ~/tippecanoe/tippecanoe -q -o work/routes-test.pmtiles -l routes \
             -Z8 -z13 -d13 --drop-smallest-as-needed --force \
             -j '{"routes":["all",["attribute-filter","ref",[">=","$zoom",11]],["attribute-filter","osm_ids",[">=","$zoom",12]]]}' \

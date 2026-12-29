@@ -103,8 +103,14 @@ jobs:
         run: |
           # Extracts overlap at borders: one feature per osm_id (scripts/merge_features.py)
           python scripts/merge_features.py work/all.geojsonseq work/*-features.geojsonseq
+          # website and wikipedia only from z7: at every zoom the largest tile (4/8/5) would pass the 500 KB limit
+          # (vault decision "2026-12-29 Park size and links in the tiles")
           ~/tippecanoe/tippecanoe -q -o "work/protected-areas-$BUILD.pmtiles" -l protected_areas \
-            -zg --drop-smallest-as-needed --extend-zooms-if-still-dropping --force work/all.geojsonseq
+            -zg --drop-smallest-as-needed --extend-zooms-if-still-dropping --force \
+            -j '{"protected_areas":["all",["attribute-filter","website",[">=","$zoom",7]],["attribute-filter","wikipedia",[">=","$zoom",7]]]}' \
+            work/all.geojsonseq
+          # Over the limit tippecanoe drops the smallest areas and still succeeds: stop here, so no such file is released
+          python scripts/tile_stats.py --complete "work/protected-areas-$BUILD.pmtiles"
 
       - name: Make routes PMTiles
         run: |
