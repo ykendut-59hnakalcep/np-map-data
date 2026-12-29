@@ -173,7 +173,7 @@ def merge_parks(rows):
 def importance(r):
     k, x = r["kind"], r["extra"]
     if k <= 5:
-        v = SETTLEMENT[k] + min(40, 6 * math.log10(1 + x.get("pop", 0)))
+        v = SETTLEMENT[k] + min(40, 6 * math.log10(1 + max(0, x.get("pop", 0))))
     elif k == PROTECTED_KIND:
         v = 230 if x.get("cat") == "II" else 100 + 20 * math.log10(max(x.get("km2", 0), 1e-3))
     elif k == ROUTE_KIND:
@@ -196,16 +196,23 @@ def e6(v):
     return round(v * 1e6)
 
 
-def write(path, iso, build, rows):
-    """One search file (schema §3.3), then its checks. rows: sorted, each with a display name and keys."""
+def create(path, ddl, iso, build):
+    """New empty database for path (without its .gz) with the tables of ddl and the meta rows."""
     raw = path[:-len(".gz")]
     if os.path.exists(raw):
         os.remove(raw)
     con = sqlite3.connect(raw)
-    con.executescript(DDL)
+    con.executescript(ddl)
     meta = {"schema": str(SCHEMA), "build": build, "country": iso}
     if re.match(r"\d{8}-", build):
         meta["created"] = f"{build[:4]}-{build[4:6]}-{build[6:8]}"  # the build date: same input, same file
+    con.executemany("INSERT INTO meta VALUES (?, ?)", sorted(meta.items()))
+    return con  # one transaction until finish(), so the number of steps does not change the file
+
+
+def write(path, iso, build, rows):
+    """One search file (schema §3.3), then its checks. rows: sorted, each with a display name and keys."""
+    con = create(path, DDL, iso, build)
     places, key_rows = [], []
     for rowid, r in enumerate(rows, 1):
         name, b = display(r), r["bbox"] or [None] * 4
@@ -215,12 +222,18 @@ def write(path, iso, build, rows):
                        *(None if r["name"].get("name:" + lang) in (None, name) else r["name"]["name:" + lang] for lang in LANGS),
                        json.dumps(x, ensure_ascii=False, separators=(",", ":")) if x else None))
         key_rows += [(rowid, k) for k in r["keys"]]
+    con.executemany(f"INSERT INTO places(rowid, osm, kind, sub, lat, lon, w, s, e, n, importance, name, "
+                    f"{', '.join('name_' + lang for lang in LANGS)}, extra) VALUES ({', '.join('?' * 19)})", places)
+    con.executemany("INSERT INTO keys(rowid, place, key) VALUES (?, ?, ?)", [(i, p, k) for i, (p, k) in enumerate(key_rows, 1)])
+    con.executemany("INSERT INTO keys_fts(docid, key) VALUES (?, ?)", [(i, k) for i, (_, k) in enumerate(key_rows, 1)])
+    return finish(con, path, iso, len(places), [k for _, k in key_rows])
+
+
+def finish(con, path, iso, n_places, keys):
+    """Optimizes, checks and gzips a filled file. keys: the key of each keys row (docid order). Returns (places, keys, raw
+    bytes, gz bytes)."""
+    raw = path[:-len(".gz")]
     with con:
-        con.executemany("INSERT INTO meta VALUES (?, ?)", sorted(meta.items()))
-        con.executemany(f"INSERT INTO places(rowid, osm, kind, sub, lat, lon, w, s, e, n, importance, name, "
-                        f"{', '.join('name_' + lang for lang in LANGS)}, extra) VALUES ({', '.join('?' * 19)})", places)
-        con.executemany("INSERT INTO keys(rowid, place, key) VALUES (?, ?, ?)", [(i, p, k) for i, (p, k) in enumerate(key_rows, 1)])
-        con.executemany("INSERT INTO keys_fts(docid, key) VALUES (?, ?)", [(i, k) for i, (_, k) in enumerate(key_rows, 1)])
         con.execute("INSERT INTO keys_fts(keys_fts) VALUES('optimize')")
     con.execute("VACUUM")
     # Checks: integrity, counts, sampled keys are found through the index, schema version.
@@ -230,10 +243,10 @@ def write(path, iso, build, rows):
     if problems:
         print(f"{raw}: integrity_check {problems[:5]}", file=sys.stderr)
     assert all("keys_fts" in m for m in problems), problems
-    assert con.execute("SELECT count(*) FROM places").fetchone()[0] == len(places) > 0, (iso, len(places))
-    assert con.execute("SELECT count(*) FROM keys").fetchone()[0] == len(key_rows) >= len(places), iso
-    for docid in range(1, len(key_rows) + 1, max(1, len(key_rows) // 1000)):
-        k = key_rows[docid - 1][1]
+    assert con.execute("SELECT count(*) FROM places").fetchone()[0] == n_places > 0, (iso, n_places)
+    assert con.execute("SELECT count(*) FROM keys").fetchone()[0] == len(keys) >= n_places, iso
+    for docid in range(1, len(keys) + 1, max(1, len(keys) // 1000)):
+        k = keys[docid - 1]
         assert docid in {d for d, in con.execute("SELECT docid FROM keys_fts WHERE keys_fts MATCH ?", (f'"{k}"',))}, (iso, k)
     assert con.execute("PRAGMA user_version").fetchone()[0] == SCHEMA
     con.close()
@@ -242,7 +255,7 @@ def write(path, iso, build, rows):
     raw_bytes, gz_bytes = os.path.getsize(raw), os.path.getsize(path)
     os.remove(raw)
     assert raw_bytes <= MAX_RAW and gz_bytes <= MAX_GZ, (path, raw_bytes, gz_bytes)
-    return len(places), len(key_rows), raw_bytes, gz_bytes
+    return n_places, len(keys), raw_bytes, gz_bytes
 
 
 def main(out, work, build):
