@@ -524,6 +524,21 @@ assert loose_ends(shapely.box(0, 0, 10, 10), np.array(_c)).tolist() == [[6, 8]]
 assert not len(loose_ends(shapely.box(0, 0, 10, 10), np.array(_c + [shapely.LineString([(6, 8), (6, 12)])])))
 
 
+def pick_units(admin, levels):
+    """[(code, name, geom)] of the admin_levels in this order; a unit inside one of an earlier level is left out (PT 4,6: the
+    Azores and Madeira, then the districts of the mainland)."""
+    units = []
+    for level in levels:
+        before = [shapely.make_valid(g) for *_, g in units]
+        units += [(code, name, g) for lvl, code, name, g in admin if lvl == level
+                  and not any(b.contains(shapely.make_valid(g).representative_point()) for b in before)]
+    return units
+
+
+_a = [(6, "A1", "", shapely.box(0, 0, 1, 1)), (4, "A", "", shapely.box(0, 0, 2, 2)), (6, "B", "", shapely.box(5, 0, 6, 1))]
+assert [c for c, *_ in pick_units(_a, [4, 6])] == ["A", "B"] and [c for c, *_ in pick_units(_a, [6])] == ["A1", "B"]
+
+
 def polygons_only(geom):
     """A repaired area (make_valid) can also hold lines or points: without area, and GEOS cannot cut or join such a mix."""
     if geom.geom_type != "GeometryCollection":
@@ -695,7 +710,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--pbf", required=True)
     ap.add_argument("--iso", required=True)
-    ap.add_argument("--subdivision-admin-level", type=int)
+    ap.add_argument("--subdivision-admin-level", type=lambda v: [int(x) for x in v.split(",")],
+                    help="admin_level of the units; several (4,6): pick_units()")
     ap.add_argument("--units", default=Path(__file__).parent.parent / "config" / "units.json", type=Path,
                     help="{ISO: [ISO 3166-2 codes]} that must all be read; a country without an entry is not checked")
     ap.add_argument("--warn-units", action="store_true",
@@ -715,8 +731,9 @@ def main():
 
     # Subdivisions (Q5): first-level ISO 3166-2 units
     levels = sorted({lvl for lvl, *_ in h.admin})
-    level = args.subdivision_admin_level or (levels[0] if levels else None)
-    subs = [(code, name, g) for lvl, code, name, g in h.admin if lvl == level]
+    chosen = args.subdivision_admin_level or levels[:1]
+    subs, level = pick_units(h.admin, chosen), ",".join(map(str, chosen)) or None
+    print(f"{args.iso}: units with an ISO 3166-2 code per admin_level: { {l: sum(lvl == l for lvl, *_ in h.admin) for l in levels} }", file=sys.stderr)
     lost = lost_boundaries(args.iso, found["admin"], h)
     for _, text in lost:
         print(f"::warning::{args.iso}: {text}", file=sys.stderr)
