@@ -24,7 +24,9 @@ if [ "$MODE" = countries ]; then
     FIRST=${COUNTRIES%%:*} PBF=pbf/${PATH_##*/}.osm.pbf
     get "$FIRST" "$PATH_" || { rm -f "$PBF"; continue; }
     if [ "$EXTRA" != - ]; then
-      if get "$FIRST" "$EXTRA" && step "$FIRST" concat 290 0 python scripts/trial_europe.py concat pbf/joined.osm.pbf "$PBF" "pbf/${EXTRA##*/}.osm.pbf"; then
+      EXTRAS=() ALL=1
+      for E in ${EXTRA//,/ }; do get "$FIRST" "$E" && EXTRAS+=("pbf/${E##*/}.osm.pbf") || ALL=0; done
+      if [ "$ALL" = 1 ] && step "$FIRST" concat 290 0 python scripts/trial_europe.py concat pbf/joined.osm.pbf "$PBF" "${EXTRAS[@]}"; then
         mv pbf/joined.osm.pbf "$PBF"
       else
         echo "::warning::$FIRST: built without $EXTRA"
@@ -32,18 +34,19 @@ if [ "$MODE" = countries ]; then
     fi
     WHOLE=""   # the first country built from the file keeps all its areas and routes, the others only their own areas
     for C in $COUNTRIES; do
-      ISO=${C%%:*} LEVEL=${C##*:}
+      IFS=: read -r ISO LEVEL OWN <<< "$C"
       ARGS=(--pbf "$PBF" --iso "$ISO" --out work --warn-units --regions work/regions-trial.json)
       [ "$LEVEL" = 0 ] || ARGS+=(--subdivision-admin-level "$LEVEL")
       step "$ISO" region 300 0 python scripts/build_region.py "${ARGS[@]}" < /dev/null || { echo "::warning::$ISO failed, left out"; drop "$ISO"; continue; }
-      if [ -z "$WHOLE" ]; then
+      if [ -z "$WHOLE$OWN" ]; then
         WHOLE=$ISO
       else
         python scripts/trial_europe.py own "$ISO"
         rm -f work/"$ISO"-route-*
       fi
     done
-    rm -f "$PBF" "pbf/${EXTRA##*/}.osm.pbf"   # disk
+    rm -f "$PBF"   # disk
+    for E in ${EXTRA//,/ }; do rm -f "pbf/${E##*/}.osm.pbf"; done
   done < work/files.txt
   # only what the merge reads; xz: the parts of all jobs together are the largest storage of the trial
   find work measure -name '*-features.geojsonseq' -o -name '*-route-ways.geojsonseq' -o -name '*-route-rels.json' \
