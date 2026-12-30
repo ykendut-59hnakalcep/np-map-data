@@ -733,7 +733,7 @@ def main():
     levels = sorted({lvl for lvl, *_ in h.admin})
     chosen = args.subdivision_admin_level or levels[:1]
     subs, level = pick_units(h.admin, chosen), ",".join(map(str, chosen)) or None
-    print(f"{args.iso}: units with an ISO 3166-2 code per admin_level: { {l: sum(lvl == l for lvl, *_ in h.admin) for l in levels} }", file=sys.stderr)
+    print(f"{args.iso}: ISO 3166-2 boundaries per admin_level: { {l: sum(lvl == l for lvl, *_ in h.admin) for l in levels} }", file=sys.stderr)
     lost = lost_boundaries(args.iso, found["admin"], h)
     for _, text in lost:
         print(f"::warning::{args.iso}: {text}", file=sys.stderr)
