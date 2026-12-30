@@ -525,18 +525,19 @@ assert not len(loose_ends(shapely.box(0, 0, 10, 10), np.array(_c + [shapely.Line
 
 
 def pick_units(admin, levels):
-    """[(code, name, geom)] of the admin_levels in this order; a unit inside one of an earlier level is left out (PT 4,6: the
-    Azores and Madeira, then the districts of the mainland)."""
+    """[(code, name, geom)] of the admin_levels in this order; a unit with the code of an earlier level or inside one of its
+    units is left out (PT 4,6: the Azores and Madeira, then the districts of the mainland)."""
     units = []
     for level in levels:
-        before = [shapely.make_valid(g) for *_, g in units]
+        before, codes = [shapely.make_valid(g) for *_, g in units], {code for code, *_ in units}
         units += [(code, name, g) for lvl, code, name, g in admin if lvl == level
-                  and not any(b.contains(shapely.make_valid(g).representative_point()) for b in before)]
+                  and code not in codes and not any(b.contains(shapely.make_valid(g).representative_point()) for b in before)]
     return units
 
 
-_a = [(6, "A1", "", shapely.box(0, 0, 1, 1)), (4, "A", "", shapely.box(0, 0, 2, 2)), (6, "B", "", shapely.box(5, 0, 6, 1))]
-assert [c for c, *_ in pick_units(_a, [4, 6])] == ["A", "B"] and [c for c, *_ in pick_units(_a, [6])] == ["A1", "B"]
+_a = [(6, "A1", "", shapely.box(0, 0, 1, 1)), (4, "A", "", shapely.box(0, 0, 2, 2)), (6, "B", "", shapely.box(5, 0, 6, 1)),
+      (6, "A", "", shapely.box(8, 0, 9, 1))]
+assert [c for c, *_ in pick_units(_a, [4, 6])] == ["A", "B"] and [c for c, *_ in pick_units(_a, [6])] == ["A1", "B", "A"]
 
 
 def polygons_only(geom):
@@ -734,6 +735,8 @@ def main():
     chosen = args.subdivision_admin_level or levels[:1]
     subs, level = pick_units(h.admin, chosen), ",".join(map(str, chosen)) or None
     print(f"{args.iso}: ISO 3166-2 boundaries per admin_level: { {l: sum(lvl == l for lvl, *_ in h.admin) for l in levels} }", file=sys.stderr)
+    if args.subdivision_admin_level and set(chosen) - set(levels):
+        print(f"::warning::{args.iso}: nothing on admin_level {sorted(set(chosen) - set(levels))}, wrong level in the config?", file=sys.stderr)
     lost = lost_boundaries(args.iso, found["admin"], h)
     for _, text in lost:
         print(f"::warning::{args.iso}: {text}", file=sys.stderr)
