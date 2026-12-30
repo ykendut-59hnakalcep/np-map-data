@@ -450,12 +450,13 @@ def sea_polygons(country, coast):
     if not len(coast):
         return np.empty(0, dtype=object), 0
     shapely.prepare(country)
-    # Only the few ways that leave the country are cut (each cut reads the whole country polygon), the others are inside
     crossing = ~shapely.contains_properly(country, coast)
-    inside = coast.copy()
-    inside[crossing] = shapely.intersection(coast[crossing], country)
-    edges = shapely.union_all(np.concatenate([[shapely.boundary(country)], inside]))  # noded linework
+    # Ways that leave the country stay whole: cut at the border, rounding can end them a hair before it, and land and sea
+    # become one face (SE). The faces they make outside the country are dropped.
+    near = coast[shapely.intersects(country, coast)]
+    edges = shapely.union_all(np.concatenate([[shapely.boundary(country)], near]))  # noded linework
     faces = shapely.get_parts(shapely.polygonize(shapely.get_parts(edges)))
+    faces = faces[shapely.contains(country, shapely.point_on_surface(faces))]
     # one probe pair per coastline segment, at the middle of its part inside the country
     xy, line = shapely.get_coordinates(coast, return_index=True)
     same = line[1:] == line[:-1]
@@ -494,6 +495,12 @@ def sea_polygons(country, coast):
 # land (left) south-west, sea the north-east triangle (6, 10)-(10, 10)-(10, 6)
 _s, _m = sea_polygons(shapely.box(0, 0, 10, 10), np.array([shapely.LineString([(12, 4), (8, 8), (4, 12)])]))
 assert len(_s) == 1 and _m == 0 and abs(shapely.area(_s[0]) - 8) < 1e-9 and shapely.contains_xy(_s[0], 9, 9)
+# the same cut with slanted borders, where the crossing points are not exact numbers
+for _i in range(1, 90):
+    _t = np.array([[np.cos(_i), -np.sin(_i)], [np.sin(_i), np.cos(_i)]]) * 1e5
+    _s, _m = sea_polygons(shapely.transform(shapely.box(0, 0, 10, 10), lambda c: c @ _t.T),
+                          np.array([shapely.LineString(np.array([(12, 4), (8, 8), (4, 12)]) @ _t.T)]))
+    assert len(_s) == 1 and _m == 0 and abs(shapely.area(_s[0]) / 1e10 - 8) < 1e-6, _i
 # island (counter-clockwise ring: land inside), so the rest of the box is sea
 _s, _m = sea_polygons(shapely.box(0, 0, 10, 10), np.array([shapely.LineString([(3, 3), (6, 3), (6, 6), (3, 6), (3, 3)])]))
 assert len(_s) == 1 and _m == 0 and abs(shapely.area(_s[0]) - 91) < 1e-9
