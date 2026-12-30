@@ -9,13 +9,15 @@ admin = {o.tags["ISO3166-1"] if o.tags["admin_level"] == "2" else o.tags["ISO316
          for o in osmium.FileProcessor(src, osmium.osm.RELATION) if o.tags.get("boundary") == "administrative"}
 
 
-def build(name, *options, drop_relation=None, drop_way=None, open_way=None, units="tests/units.json"):
+def build(name, *options, drop_relation=None, drop_way=None, open_way=None, level_4=None, units="tests/units.json"):
     """Runs build_region.py on the fixture without one relation or way, or with a way cut open. (exit code, stderr, stats)"""
     pbf, out = f"{work}/{name}.osm.pbf", f"{work}/{name}"
     with osmium.SimpleWriter(pbf, overwrite=True) as w:
         for o in osmium.FileProcessor(src):
             if o.type_str() == "r" and o.id in (drop_relation if isinstance(drop_relation, set) else {drop_relation}) or (o.type_str(), o.id) == ("w", drop_way):
                 continue
+            if o.type_str() == "r" and o.id == level_4:
+                o = o.replace(tags={**dict(o.tags), "admin_level": "4"})
             w.add(o.replace(nodes=[n.ref for n in o.nodes][:-1]) if (o.type_str(), o.id) == ("w", open_way) else o)
     r = subprocess.run([sys.executable, "scripts/build_region.py", "--pbf", pbf, "--iso", "HU", "--subdivision-admin-level", "6",
                         "--units", units, "--out", out, *options], capture_output=True, text=True, encoding="utf-8")
@@ -31,6 +33,9 @@ for name, args in (("no-country", {"drop_relation": admin["HU"][0]}), ("country-
     assert code == 0 and "::warning::HU: country boundary not usable, the union of its 2 units" in log, log
     assert stats == whole, name
 assert "1 of 1 member ways are not in the extract (first: w" in log, log
+# units on two admin levels
+code, log, stats = build("two-levels", "--subdivision-admin-level", "4,6", level_4=admin["HU-BB"][0])
+assert code == 0 and stats == whole and "{4: 1, 6: 1}" in log, log
 # without a list of the units a missing country still stops the build
 with open(f"{work}/none.json", "w") as f:
     f.write("{}")
