@@ -54,6 +54,8 @@ for name, args, why in (("no-unit", {"drop_relation": admin["HU-BB"][0]}, "No bo
     assert all(os.path.getsize(f"{work}/{name}/HU-{f}") for f in ("features.geojsonseq", "route-ways.geojsonseq", "search.jsonl"))
     code, log, stats = build(name + "-warn", "--warn-units", **args)
     assert code == 0 and [s["iso3166_2"] for s in stats["subdivisions"]] == ["HU-AA"] and stats["land_area_km2"] == whole["land_area_km2"], log
+    code, log, stats = build(name + "-closed", "--close-gaps", "120", **args)   # the straight line is the missing side
+    assert (stats == whole) == (name == "open-unit") and ("closed with straight lines: 1 gaps, 111 km" in log) == (name == "open-unit"), log
 # no unit and no country: nothing to build from
 code, log, stats = build("nothing", "--warn-units", drop_relation=set(r for r, _ in admin.values()))
 assert code and "no admin_level=2 boundary" in log, log

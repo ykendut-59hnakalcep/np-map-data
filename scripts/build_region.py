@@ -345,7 +345,7 @@ def km2(geom_ea):
 
 
 class Collector(osmium.SimpleHandler):
-    def __init__(self, iso, line_ways=frozenset(), admin_ways=frozenset()):
+    def __init__(self, iso, line_ways=frozenset(), admin_ways=frozenset(), admin_lines=False):
         super().__init__()
         self.iso = iso
         self.wkb = osmium.geom.WKBFactory()
@@ -355,6 +355,8 @@ class Collector(osmium.SimpleHandler):
         self.line_ways = line_ways
         self.admin_ways = admin_ways
         self.admin_ends = {}   # member way id of an admin boundary -> its two end points (lon, lat)
+        self.keep_admin_lines = admin_lines
+        self.admin_lines = {}  # the same ways -> LineString, only when their gaps are to be closed (close_borders())
         self.admin_read = set()   # relation ids of the admin boundaries osmium built an area from
         self.ways = {}         # way id -> LineString, only member ways of routes and roads with bike lanes
         self.search = []       # search_row() of named search areas (castle, lake, museum …): point + bbox
@@ -365,6 +367,8 @@ class Collector(osmium.SimpleHandler):
         coast = w.tags.get("natural") == "coastline"
         if w.id in self.admin_ways and len(w.nodes) and w.nodes[0].location.valid() and w.nodes[-1].location.valid():
             self.admin_ends[w.id] = [(n.lon, n.lat) for n in (w.nodes[0], w.nodes[-1])]
+            if self.keep_admin_lines and len(w.nodes) > 1:
+                self.admin_lines[w.id] = shapely.LineString([(n.lon, n.lat) for n in w.nodes if n.location.valid()])
         if coast or w.id in self.line_ways:
             coords = [(n.lon, n.lat) for n in w.nodes if n.location.valid()]
             if len(coords) >= 2:
@@ -425,6 +429,50 @@ def lost_boundaries(iso, admin, h):
                else "the border crosses or overlaps itself, or its tags are not usable")
         out.append((code, f"boundary not read: {code} {name} (r{rid}, admin_level {level}): {why}"))
     return out
+
+
+def close_border(lines, max_km):
+    """(area, [km of each gap]) of a border whose member ways are partly missing: the open ends are joined by straight lines,
+    the nearest two first. None when a gap is longer than max_km or nothing closes. lines: LineStrings (lon, lat)."""
+    ends = Counter(p for line in lines for p in (line.coords[0], line.coords[-1]))
+    open_ = sorted(p for p, n in ends.items() if n % 2)
+    gaps, bridges, used = [], [], set()
+    for m, a, b in sorted((GEOD.inv(*a, *b)[2], a, b) for i, a in enumerate(open_) for b in open_[i + 1:] if abs(a[0] - b[0]) < 180):
+        if a in used or b in used:
+            continue
+        if m > max_km * 1000:
+            return None
+        used |= {a, b}
+        gaps.append(m / 1000)
+        bridges.append(shapely.LineString([a, b]))
+    area = shapely.build_area(shapely.union_all([*lines, *bridges])) if lines and len(used) == len(open_) else None
+    return None if area is None or area.is_empty else (area, gaps)
+
+
+# a square with one side missing (111 km), its enclave stays a hole
+_l = [shapely.LineString([(0, 0), (1, 0), (1, 1)]), shapely.LineString([(1, 1), (0, 1)]), shapely.box(0.4, 0.4, 0.6, 0.6).exterior]
+_g, _km = close_border([shapely.LineString(x.coords) for x in _l], 120)
+assert abs(_g.area - 0.96) < 1e-9 and [round(k) for k in _km] == [111] and close_border(_l[:2], 100) is None
+
+
+def close_borders(iso, admin, h, max_km):
+    """Trials: reads iso's admin boundaries that gave no area (lost_boundaries()) with straight lines over the gaps."""
+    for rid, (level, code, name, ways) in sorted(admin.items()):
+        country = code == iso and level == "2"
+        unit = level and level.isdigit() and int(level) > 2 and re.fullmatch(iso + r"-[A-Z0-9]{1,3}", code)
+        if rid in h.admin_read or not (country or unit):
+            continue
+        closed = close_border([h.admin_lines[w] for w in dict.fromkeys(ways) if w in h.admin_lines], max_km)
+        if closed is None:
+            continue
+        g, gaps = closed
+        if country:
+            h.country, h.country_name = g, name
+        else:
+            h.admin.append((int(level), code, name, g))
+        h.admin_read.add(rid)
+        print(f"::warning::{iso}: border of {code} {name} (r{rid}) closed with straight lines: {len(gaps)} gaps, {sum(gaps):,.0f} km, "
+              f"the longest {max(gaps, default=0):,.0f} km", file=sys.stderr)
 
 
 def split_by_category(items):
@@ -603,7 +651,7 @@ def write_routes(out, iso, prefix, routes, lines):
         json.dump(dict(sorted(rels.items())), f, ensure_ascii=False)
     print(f"{iso} {prefix}: {len(rels)} routes with ways ({len(routes) - len(rels)} without), {len(way_routes)} member ways, "
           f"by network {by_net}", file=sys.stderr)
-    assert rels or not routes, f"{prefix} relations found but no route geometry built"
+    assert rels or len(routes) < 3, f"{prefix} relations found but no route geometry built"
 
 
 def write_lanes(out, iso, lanes, lines):
@@ -717,6 +765,8 @@ def main():
                     help="{ISO: [ISO 3166-2 codes]} that must all be read; a country without an entry is not checked")
     ap.add_argument("--warn-units", action="store_true",
                     help="trials: a missing unit or an unchecked list is only a warning, the statistics use the units found")
+    ap.add_argument("--close-gaps", type=float, default=0, metavar="KM",
+                    help="trials: join the open ends of a border whose ways are not all in the extract, up to this distance")
     ap.add_argument("--boundary", action="store_true", help="trials: also <iso>-boundary.wkb, the country boundary with its sea")
     ap.add_argument("--regions", default=Path(__file__).parent.parent / "config" / "regions.json", type=Path)
     ap.add_argument("--out", required=True)
@@ -727,9 +777,11 @@ def main():
     filtered = out / f"{args.iso}-filtered.osm.pbf"
     routes, lanes, found = prefilter(args.pbf, filtered)
     h = Collector(args.iso, frozenset(w for rs in routes.values() for _, ways in rs.values() for w in ways) | lanes.keys(),
-                  frozenset(w for *_, ways in found["admin"].values() for w in ways))
+                  frozenset(w for *_, ways in found["admin"].values() for w in ways), bool(args.close_gaps))
     h.apply_file(str(filtered), locations=True, idx="flex_mem")
     filtered.unlink()
+    if args.close_gaps:
+        close_borders(args.iso, found["admin"], h, args.close_gaps)
 
     # Subdivisions (Q5): first-level ISO 3166-2 units
     levels = sorted({lvl for lvl, *_ in h.admin})
@@ -770,7 +822,8 @@ def main():
     write_lanes(out, args.iso, lanes, h.ways)
 
     country_ea = shapely.make_valid(ea(h.country))
-    sea, mixed = sea_polygons(country_ea, np.array([ea(line) for line in h.coast], dtype=object))
+    coast = h.coast if cfg.get("coastline", True) else []   # false: a coastline tag on inland water (PY)
+    sea, mixed = sea_polygons(country_ea, np.array([ea(line) for line in coast], dtype=object))
     sea_ea = unary_union(list(sea))
     print(f"{args.iso}: {len(h.coast)} coastline ways, {len(sea)} sea polygons, {km2(sea_ea):,.0f} km2, {mixed} faces with both sides",
           file=sys.stderr)

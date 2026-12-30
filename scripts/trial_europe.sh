@@ -34,7 +34,7 @@ if [ "$MODE" = countries ]; then
     WHOLE=""   # the first country built from the file keeps all its areas and routes, the others only their own areas
     for C in $COUNTRIES; do
       ISO=${C%%:*} LEVEL=${C##*:}
-      ARGS=(--pbf "$PBF" --iso "$ISO" --out work --warn-units --boundary --regions work/regions-trial.json)
+      ARGS=(--pbf "$PBF" --iso "$ISO" --out work --warn-units --close-gaps 300 --boundary --regions work/regions-trial.json)
       [ "$LEVEL" = 0 ] || ARGS+=(--subdivision-admin-level "$LEVEL")
       step "$ISO" region 300 0 python scripts/build_region.py "${ARGS[@]}" < /dev/null || { echo "::warning::$ISO failed, left out"; drop "$ISO"; continue; }
       if [ -z "$WHOLE" ]; then

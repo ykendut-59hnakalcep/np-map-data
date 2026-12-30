@@ -144,6 +144,8 @@ def table(isos):
             (whole and sea_km2 / whole > 0.5, "more sea than land"),
             (regions[iso]["coastal"] and not sea_km2, "coastal without sea"),
             (mixed > 20, f"{mixed} coast faces unclear"),
+            (any("closed with straight lines" in w for w in warnings), "gaps in the border closed"),
+            (any("country boundary not usable" in w for w in warnings), "made of its units"),
             (region["skipped_areas"] > 20, f"{region['skipped_areas']} broken areas"),
         ) if bad]
         rels = load(f"{WORK}/{iso}-route-rels.json")
