@@ -503,6 +503,20 @@ assert len(_s) == 1 and abs(shapely.area(_s[0]) - 9) < 1e-9
 assert len(sea_polygons(shapely.box(0, 0, 10, 10), np.empty(0, dtype=object))[0]) == 0
 
 
+def loose_ends(country, coast):
+    """Points inside the country where an odd number of coastline ways end: the gaps of a broken coastline."""
+    ends = np.concatenate([shapely.get_coordinates(shapely.get_point(coast, i)) for i in (0, -1)])
+    xy, n = np.unique(ends, axis=0, return_counts=True)
+    xy = xy[n % 2 == 1]
+    return xy[shapely.contains_xy(country, xy)]
+
+
+# two joined ways that enter the box and stop inside it: one loose end; the same coast continued out of the box: none
+_c = [shapely.LineString([(12, 4), (8, 8)]), shapely.LineString([(8, 8), (6, 8)])]
+assert loose_ends(shapely.box(0, 0, 10, 10), np.array(_c)).tolist() == [[6, 8]]
+assert not len(loose_ends(shapely.box(0, 0, 10, 10), np.array(_c + [shapely.LineString([(6, 8), (6, 12)])])))
+
+
 def polygons_only(geom):
     """A repaired area (make_valid) can also hold lines or points: without area, and GEOS cannot cut or join such a mix."""
     if geom.geom_type != "GeometryCollection":
@@ -736,7 +750,9 @@ def main():
     # A gap in the mainland coastline turns the whole country into sea; the largest real share of the weekly countries is
     # HR, about 36 %; sea_max in the config for countries with more (islands)
     if not missing and km2(sea_ea) > cfg.get("sea_max", 0.5) * km2(country_ea):
-        sys.exit(f"{args.iso}: {km2(sea_ea):,.0f} of {km2(country_ea):,.0f} km2 is sea: broken coastline, its land area would be wrong")
+        ends = loose_ends(h.country, np.array(h.coast, dtype=object))
+        sys.exit(f"{args.iso}: {km2(sea_ea):,.0f} of {km2(country_ea):,.0f} km2 is sea: broken coastline, its land area would be wrong; "
+                 f"{len(ends)} loose coastline ends inside the country, first (lon, lat): {ends[:10].round(6).tolist()}")
     # Features for tippecanoe (WGS84, one per OSM object, Map layers section 6); cover_box for park packs, not in the stats.
     # area_km2: whole object (never clipped to a tile or country); 2 significant digits in props (tiles, search), 3 decimals
     # in records (stats)
