@@ -33,7 +33,7 @@ SMALL_COUNTRIES = {iso: continent for continent, isos in {
     "Asia": "BH HK MO MV SG TW",
     "Africa": "CV KM MU SC SH ST",
     "North America": "AG AI AW BB BL BM CW DM GD KN KY LC MF MS PM SX TC VC VG VI",
-    "Oceania": "AS CK FM GU KI MH MP NF NR NU PF PN PW TO TV WF WS",
+    "Oceania": "AS CK FM GU KI MH MP NF NR NU PF PN PW TK TO TV WF WS",
 }.items() for iso in isos.split()}
 # App service switches: endpoint URL = on, null = off (Nominatim usage policy). Set by .github/workflows/services.yml
 SERVICES = {"reverse_geocode": "https://nominatim.openstreetmap.org/reverse"}
