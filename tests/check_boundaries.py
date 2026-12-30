@@ -17,7 +17,8 @@ def build(name, *options, drop_relation=None, drop_way=None, open_way=None, leve
             if o.type_str() == "r" and o.id in (drop_relation if isinstance(drop_relation, set) else {drop_relation}) or (o.type_str(), o.id) == ("w", drop_way):
                 continue
             if o.type_str() == "r" and o.id == level_4:
-                o = o.replace(tags={**dict(o.tags), "admin_level": "4"})
+                w.add(o.replace(tags={**dict(o.tags), "admin_level": "4"}))
+                continue
             w.add(o.replace(nodes=[n.ref for n in o.nodes][:-1]) if (o.type_str(), o.id) == ("w", open_way) else o)
     r = subprocess.run([sys.executable, "scripts/build_region.py", "--pbf", pbf, "--iso", "HU", "--subdivision-admin-level", "6",
                         "--units", units, "--out", out, *options], capture_output=True, text=True, encoding="utf-8")
