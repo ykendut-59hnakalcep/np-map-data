@@ -57,7 +57,7 @@ assert [two_digits(v) for v in (1342.8, 0.01234, 0.996, 99.6, 7)] == [1300, 0.01
 import hashlib  # noqa: E402
 from build_region import number, search_kind, search_names, super_children  # noqa: E402
 from search_fold import FOLD_VECTORS_SHA256, fold  # noqa: E402
-from search_index import importance, merge_parks, resolve  # noqa: E402
+from search_index import gap_km, importance, join, merge_parks, resolve  # noqa: E402
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fold_vectors.tsv"), "rb") as f:
     vec = f.read()
 assert hashlib.sha256(vec).hexdigest() == FOLD_VECTORS_SHA256, hashlib.sha256(vec).hexdigest()
@@ -207,10 +207,17 @@ assert lanes == [(19.15, "left", "lane"), (19.15, "right", "lane"), (19.25, "rig
 # touched; country and the stats' subdivisions with their names. Fixture: lon 19 / 20 / 21 lie in z10 columns 566 / 568 /
 # 571, lat 48 / 47 in rows 355 / 360, the subdivisions touch column 568 and, with the one-tile ring, overlap in columns 567-569
 import shapely  # noqa: E402
-from regions import cover, cover_box, cover_tiles, tile_x, tile_y  # noqa: E402
+from regions import bbox, bounds, cover, cover_box, cover_tiles, tile_x, tile_y  # noqa: E402
 assert (tile_x(19), tile_x(20), tile_x(21), tile_y(48), tile_y(47)) == (566, 568, 571, 355, 360)
-# cover_box: the ring stops at the edges of the z10 grid; ring=0 = the tiles of the bounds; the box holds the cover
-assert cover_box(shapely.box(-180, 85, -179.99, 85.06)) == "0,0,1,2" and cover_box(shapely.box(179.99, -85.06, 180, -85)) == "1022,1021,1023,1023"
+# cover_box: the ring stops at the top and bottom of the z10 grid and goes round its left and right edge; ring=0 = the tiles of the bounds; the box holds the cover
+assert cover_box(shapely.box(-180, 85, -179.99, 85.06)) == "1023,0,1,2" and cover_box(shapely.box(179.99, -85.06, 180, -85)) == "1022,1021,0,1023"
+# Over the 180th meridian (Aleutians): west > east, x_first > x_last; Antarctica stays whole
+pacific = shapely.MultiPolygon([shapely.box(178, 51, 180, 52), shapely.box(-180, 51, -179, 52), shapely.box(-170, 51, -169, 52)])
+assert bbox(pacific) == [178, 51, -169, 52] and cover_box(pacific) == "1017,337,32,343", (bbox(pacific), cover_box(pacific))
+assert cover(shapely.box(-180, 51.9, -179.9, 51.95))[0][1:] == [0, 1] and cover(shapely.box(-180, 51.9, -179.9, 51.95))[1][1:] == [1023, 1023]
+assert bounds(shapely.box(-180, -85, 180, -70)) == (-180, -85, 180, -70) and cover_box(shapely.box(-180, -85, 180, -70)).startswith("0,")
+assert join([178, 51, 179, 52], [-179, 50, -178, 51]) == [178, 50, -178, 52] == join([178, 51, -179, 52], [-179, 50, -178, 51])
+assert join([19, 47, 20, 48], [21, 47, 22, 49]) == [19, 47, 22, 49] and gap_km([179.9, 0, 180, 1], [-180, 0, -179.9, 1]) == 0
 assert cover_box(shapely.box(19.2, 47.2, 19.6, 47.6), ring=0) == "566,357,567,359"
 for g in (shapely.box(19.2, 47.2, 19.6, 47.6), shapely.MultiPolygon([shapely.box(19.0, 47.6, 19.1, 47.65), shapely.box(19.8, 47.6, 19.9, 47.65)])):
     x0, y0, x1, y1 = map(int, cover_box(g).split(","))

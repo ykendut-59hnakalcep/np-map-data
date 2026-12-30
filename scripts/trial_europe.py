@@ -5,7 +5,7 @@ Usage (from the repo root):
                                           matrix; REGIONS_FILE gets "ISO PATH" per extract (geofabrik_snapshot.sh)
   trial_europe.py files "ISO ISO ..."     one line per extract file: PATH EXTRA(or -) ISO:LEVEL [ISO:LEVEL ...]; also writes
                                           work/regions-trial.json for build_region.py --regions
-  trial_europe.py concat OUT IN IN        one extract from two, objects that are in both only once
+  trial_europe.py concat OUT BIG SMALL    one extract from two, objects that are in both only once
   trial_europe.py own ISO                 keeps only the features that lie in ISO (a small country in a big one's file)
   trial_europe.py publish                 publish.py on work/ without cycling, bike lanes and search files (build "trial")
   trial_europe.py table "ISO ISO ..."     measure/trial.md and trial.json from whatever exists
@@ -50,11 +50,14 @@ def files(isos):
         print(path, extra, *countries)
 
 
-def concat(out, *inputs):
+def concat(out, big, small):
     import osmium
-    with osmium.SimpleWriter(out, overwrite=True) as w:
-        for objects in osmium.zip_processors(*map(osmium.FileProcessor, inputs)):  # streams, sorted by type and id
-            w.add(next(o for o in objects if o))
+    merge = osmium.MergeInputReader()
+    merge.add_file(small)  # in memory; big is streamed in C++ (one Python call per object took 2 h 37 min for the USA)
+    reader, writer = osmium.io.Reader(big), osmium.io.Writer(out, osmium.io.Header())
+    merge.apply_to_reader(reader, writer)
+    reader.close()
+    writer.close()
 
 
 def own(iso):

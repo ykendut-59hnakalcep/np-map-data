@@ -52,13 +52,25 @@ def display(r):
     return r["name"].get("name") or r["extra"].get("ref") or ""
 
 
+def around(a, b):
+    """West and east of bboxes a and b on one number line: east + 360 for a box over the 180th meridian (west > east),
+    and b moved by a whole turn where that brings it nearer to a."""
+    (aw, ae), (bw, be) = ((x[0], x[2] + 360 * (x[0] > x[2])) for x in (a, b))
+    turn = min((0, 360, -360), key=lambda t: max(ae, be + t) - min(aw, bw + t))
+    return aw, ae, bw + turn, be + turn
+
+
 def join(a, b):
-    return [min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])]
+    aw, ae, bw, be = around(a, b)
+    w, e = min(aw, bw), max(ae, be)
+    w, e = (-180, 180) if e - w >= 360 else (w + 360 * (w < -180), e - 360 * (e > 180))
+    return [w, min(a[1], b[1]), e, max(a[3], b[3])]
 
 
 def gap_km(a, b):
     """Distance between two bboxes [w, s, e, n] in km (0 when they touch or overlap); flat-earth, fine at 5 km."""
-    dx = max(0.0, b[0] - a[2], a[0] - b[2]) * 111.32 * math.cos(math.radians((a[1] + a[3] + b[1] + b[3]) / 4))
+    aw, ae, bw, be = around(a, b)
+    dx = max(0.0, bw - ae, aw - be) * 111.32 * math.cos(math.radians((a[1] + a[3] + b[1] + b[3]) / 4))
     return math.hypot(dx, max(0.0, b[1] - a[3], a[1] - b[3]) * 110.57)
 
 

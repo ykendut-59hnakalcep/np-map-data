@@ -44,7 +44,7 @@ from shapely import wkb
 from shapely.ops import unary_union
 from pyproj import Geod, Transformer
 
-from regions import bbox, cover, cover_box, cover_tiles
+from regions import bbox, bounds, cover, cover_box, cover_tiles
 
 CATEGORIES = ["Ia", "Ib", "II", "III", "IV", "V", "VI", "non_iucn"]  # strictest first (Q2)
 CLASS_MAP = {"1": "Ia", "1a": "Ia", "1b": "Ib", "2": "II", "3": "III", "4": "IV", "5": "V", "6": "VI",
@@ -405,7 +405,7 @@ class Collector(osmium.SimpleHandler):
                 g = g or wkb.loads(self.wkb.create_multipolygon(a), hex=True)
                 p = None if g.is_empty else g.representative_point()
                 if p is not None:
-                    self.search.append(search_row(("w" if a.from_way() else "r") + str(a.orig_id()), kind, t, p.x, p.y, g.bounds))
+                    self.search.append(search_row(("w" if a.from_way() else "r") + str(a.orig_id()), kind, t, p.x, p.y, bounds(g)))
         except Exception as e:  # broken multipolygons are skipped and counted
             print(f"skip area {a.orig_id()}: {e}", file=sys.stderr)
 
@@ -635,7 +635,7 @@ def write_search(out, iso, found, h, hiking, km2s, subs):
                 p = g.representative_point()
             except shapely.errors.GEOSException:  # invalid polygon (stats use make_valid too)
                 p = shapely.make_valid(g).representative_point()
-            rows.append(search_row(osm_id, PROTECTED_KIND, {}, p.x, p.y, g.bounds,
+            rows.append(search_row(osm_id, PROTECTED_KIND, {}, p.x, p.y, bounds(g),
                                    {"cat": cat, "cover": cover_box(g), "km2": km2, **({"wd": 1} if wd else {}),
                                     **{k: props[k] for k in ("area_km2", "website", "wikipedia") if k in props}}))
             rows[-1].update(name=shown, alt=alt)
@@ -649,7 +649,7 @@ def write_search(out, iso, found, h, hiking, km2s, subs):
         shown, alt, wd = found["routes"][rid]
         x = {"ref": props.get("ref"), "net": props.get("network"), "km": round(props.get("distance", km), 1),
              "len": round(km, 3), "wd": wd}
-        rows.append(search_row(f"r{rid}", ROUTE_KIND, {}, mid.x, mid.y, multi.bounds, {k: v for k, v in x.items() if v}))
+        rows.append(search_row(f"r{rid}", ROUTE_KIND, {}, mid.x, mid.y, bounds(multi), {k: v for k, v in x.items() if v}))
         rows[-1].update(name=shown, alt=alt)
     country = shapely.make_valid(h.country)
     shapely.prepare(country)
