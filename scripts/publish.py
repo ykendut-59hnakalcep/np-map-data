@@ -26,11 +26,11 @@ from tile_stats import pmtiles_metadata  # standard library only too
 
 NE_URL = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_countries.geojson"
 SCHEMA_VERSION = 1
-# Countries that the 1:110m file above lacks: CONTINENT of Natural Earth's 1:10m file (public domain, 2026-12-29), except
+# Countries that the 1:110m file above lacks (TW is CN-TW there): CONTINENT of Natural Earth's 1:10m file (public domain, 2026-12-29), except
 # its "Seven seas" islands, which are put to the continent of their SUBREGION there (SC, MU, SH, MV)
 SMALL_COUNTRIES = {iso: continent for continent, isos in {
     "Europe": "AD AX FO GG GI IM JE LI MC MT SM VA",
-    "Asia": "BH HK MO MV SG",
+    "Asia": "BH HK MO MV SG TW",
     "Africa": "CV KM MU SC SH ST",
     "North America": "AG AI AW BB BL BM CW DM GD KN KY LC MF MS PM SX TC VC VG VI",
     "Oceania": "AS CK FM GU KI MH MP NF NR NU PF PN PW TO TV WF WS",

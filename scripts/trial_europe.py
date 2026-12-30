@@ -1,12 +1,13 @@
-"""Trial build of the rest of Europe (trial-europe.yml, trial_europe.sh). Tables and one parks file, nothing is released.
+"""Trial build of the world outside the nine weekly countries (trial-europe.yml, trial_europe.sh). Tables and one parks file, nothing is released.
 
 Usage (from the repo root):
-  trial_europe.py plan TAG REGIONS_FILE   trial-europe-<n> = every country (with BR, CA, RU and US), trial-europe-MT-LU-<n> = only these. Prints the job
-                                          matrix; REGIONS_FILE gets "ISO PATH" per extract (geofabrik_snapshot.sh)
-  trial_europe.py files "ISO ISO ..."     one line per extract file: PATH EXTRA(or -) ISO:LEVEL [ISO:LEVEL ...]; also writes
+  trial_europe.py plan TAG REGIONS_FILE   trial-europe-<n> = every country, trial-europe-MT-LU-<n> = only these, trial-europe-from18-<n> = the groups of
+                                          the config from the 18th on. Prints the job matrix; REGIONS_FILE gets "ISO PATH" per extract (geofabrik_snapshot.sh)
+  trial_europe.py files "ISO ISO ..."     one line per extract file: PATH EXTRA(or -; several with commas) ISO:LEVEL [ISO:LEVEL ...]; also writes
                                           work/regions-trial.json for build_region.py --regions
   trial_europe.py concat OUT BIG SMALL    one extract from two, objects that are in both only once
   trial_europe.py own ISO                 keeps only the features that lie in ISO (a small country in a big one's file)
+  trial_europe.py overlaps                measure/overlaps.md: land and sea that two countries both have in their boundary
   trial_europe.py publish                 publish.py on work/ without cycling, bike lanes and search files (build "trial")
   trial_europe.py table "ISO ISO ..."     measure/trial.md and trial.json from whatever exists
 """
@@ -23,17 +24,23 @@ def config():
     return regions, trial["groups"]
 
 
+def extras(r):
+    """The extra extracts of a region, always as a list."""
+    e = r.get("extra", [])
+    return [e] if isinstance(e, str) else e
+
+
 def plan(tag, regions_file):
     regions, groups = config()
-    m = re.fullmatch(r"trial-europe((?:-[A-Z]{2})*)-\d+", tag)
-    wanted = set(m[1].split("-")[1:] or regions) if m else set()
+    m = re.fullmatch(r"trial-europe(?:-from(\d+)|((?:-[A-Z]{2})*))-\d+", tag)
+    wanted = set() if not m else {i for g in groups[int(m[1]) - 1:] for i in g} if m[1] else set(m[2].split("-")[1:] or regions)
     if not wanted or wanted - set(regions):
         sys.exit(f"{tag}: not trial-europe-<n> or trial-europe-<ISO>-<ISO>-<n> with ISO of {sorted(regions)}")
     jobs = [[i for i in g if i in wanted] for g in groups]
     print("matrix=" + json.dumps([{"part": n, "isos": " ".join(g)} for n, g in enumerate(jobs, 1) if g]))
     print("isos=" + " ".join(i for g in jobs for i in g))
     with open(regions_file, "w") as f:
-        for path in sorted({r[k] for i, r in regions.items() if i in wanted for k in ("geofabrik", "extra") if k in r}):
+        for path in sorted({p for i, r in regions.items() if i in wanted for p in (r["geofabrik"], *extras(r))}):
             f.write(f"- {path}\n")
 
 
@@ -45,7 +52,7 @@ def files(isos):
     lines = {}
     for i in isos.split():
         r = regions[i]
-        lines.setdefault((r["geofabrik"], r.get("extra", "-")), []).append(f"{i}:{r.get('subdivision_admin_level') or 0}")
+        lines.setdefault((r["geofabrik"], ",".join(extras(r)) or "-"), []).append(f"{i}:{r.get('subdivision_admin_level') or 0}")
     for (path, extra), countries in lines.items():
         print(path, extra, *countries)
 
@@ -66,6 +73,31 @@ def own(iso):
         lines = [line for line in f if json.loads(line)["properties"].get("countries") == iso]
     with open(path, "w", encoding="utf-8") as f:
         f.writelines(lines)
+
+
+def overlaps():
+    import shapely
+    from build_region import ea, km2
+    names, shapes = [], []
+    for path in sorted(glob.glob(f"{WORK}/*-boundary.wkb")):
+        with open(path, "rb") as f:
+            shapes.append(shapely.make_valid(ea(shapely.from_wkb(f.read()))))
+        names.append(os.path.basename(path)[:2])
+    from pyproj import Transformer
+    degrees = Transformer.from_crs("EPSG:6933", "EPSG:4326", always_xy=True)
+    rows = []
+    for a, b in shapely.STRtree(shapes).query(shapes, predicate="intersects").T:
+        if a >= b:
+            continue
+        both = shapely.intersection(shapes[a], shapes[b])
+        if km2(both) < 1:  # a border drawn twice
+            continue
+        parts = sorted((p for p in shapely.get_parts(both) if p.area > 0), key=lambda p: -p.area)[:4]
+        where = "; ".join("{:,.0f} at {:.2f},{:.2f}".format(km2(p), *degrees.transform(*p.representative_point().coords[0])[::-1]) for p in parts)
+        rows.append((km2(both), f"| {names[a]} {names[b]} | {km2(both):,.0f} | {where} |"))
+    with open(f"{OUT}/overlaps.md", "w", encoding="utf-8") as f:
+        f.write("\n".join([f"In two of {len(names)} countries, sea included:", "", "| Both | km2 | Largest parts, km2 at lat,lon |", "|---|---|---|",
+                           *(r for _, r in sorted(rows, reverse=True))]) + "\n")
 
 
 def publish():
@@ -162,7 +194,7 @@ def table(isos):
 
 
 if __name__ == "__main__":
-    commands = {f.__name__: f for f in (plan, files, concat, own, publish, table)}
+    commands = {f.__name__: f for f in (plan, files, concat, own, overlaps, publish, table)}
     if len(sys.argv) < 2 or sys.argv[1] not in commands:
         sys.exit(__doc__)
     commands[sys.argv[1]](*sys.argv[2:])

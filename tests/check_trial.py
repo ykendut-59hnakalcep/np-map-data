@@ -38,8 +38,10 @@ assert '"PT": ["PT-AA", "PT-BB"]' in t["notes"] and any("units missing" in n for
 assert set(t["tiles"]) == {"protected-areas-released", "protected-areas-trial", "routes-trial"}, t["tiles"].keys()
 features = [json.loads(line)["properties"] for line in open("work/all.geojsonseq", encoding="utf-8")]
 assert len(features) == 4 and sum(p.get("countries") == "AT,HU,PT" for p in features) == 3, features
+overlaps = open("measure/overlaps.md", encoding="utf-8").read()
+assert all(f"| {pair} |" in overlaps for pair in ("AT HU", "AT PT", "HU PT")), overlaps
 # the workflow's plan
-for tag, ok in (("trial-europe-1", True), ("trial-europe-MT-LU-2", True), ("trial-europe-MT", False), ("trial-europe-XX-1", False)):
+for tag, ok in (("trial-europe-1", True), ("trial-europe-MT-LU-2", True), ("trial-europe-from18-3", True), ("trial-europe-MT", False), ("trial-europe-XX-1", False)):
     r = subprocess.run([sys.executable, "scripts/trial_europe.py", "plan", tag, "r.txt"], capture_output=True, text=True)
     assert (r.returncode == 0) == ok, (tag, r.stdout, r.stderr)
     if tag.endswith("LU-2"):

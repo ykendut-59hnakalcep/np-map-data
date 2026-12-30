@@ -3,7 +3,8 @@ name: Trial build Europe
 # Roadmap step 9 (vault "10 - Decisions/2026-12-29 Repairs for whole-world data"): parks, statistics, regions and hiking
 # routes of the rest of Europe with the nine weekly countries, split into country jobs and one merge job. A trial: no release,
 # no commit, no manifest change; tables, one parks file, statistics and regions stay as artifacts for 7 days.
-# Started only by a tag, from any branch: trial-europe-<n> (all), trial-europe-MT-LU-<n> (only these, to test the workflow).
+# Started only by a tag, from any branch: trial-europe-<n> (all), trial-europe-MT-LU-<n> (only these, to test the workflow), trial-europe-from18-<n>
+# (the groups of the config from the 18th on: the world outside Europe, BR, CA, RU, US).
 on:
   push:
     tags: ["trial-europe-*"]
@@ -112,8 +113,9 @@ jobs:
       - name: Job summary, and what may leave the job (tables, parks file, statistics, regions; no manifest)
         if: always()
         run: |
-          cat measure/trial.md >> "$GITHUB_STEP_SUMMARY"
-          mkdir -p result && cp DATA-LICENSE.md measure/trial.md measure/trial.json result/
+          touch measure/overlaps.md
+          cat measure/trial.md measure/overlaps.md >> "$GITHUB_STEP_SUMMARY"
+          mkdir -p result && cp DATA-LICENSE.md measure/overlaps.md measure/trial.md measure/trial.json result/
           cp work/protected-areas-trial.pmtiles work/stats-trial.json work/regions-trial.json result/
       - uses: actions/upload-artifact@v7.0.2
         if: always()

@@ -255,7 +255,7 @@ def wanted(o):
     if o.type_str() != "r":
         return False
     if t.get("boundary") == "administrative":
-        return t.get("admin_level") == "2" or "ISO3166-2" in t
+        return t.get("admin_level") == "2" or "ISO3166-2" in t or "ISO3166-1" in t   # territories (GL, NC …) are not always level 2
     return is_route(t)
 
 
@@ -391,7 +391,7 @@ class Collector(osmium.SimpleHandler):
                     protected = True
             if boundary == "administrative" and not a.from_way():
                 level = t.get("admin_level")
-                if level == "2" and (t.get("ISO3166-1") == self.iso or t.get("ISO3166-1:alpha2") == self.iso):
+                if (level == "2" or self.country is None) and self.iso in (t.get("ISO3166-1"), t.get("ISO3166-1:alpha2")):
                     self.country = wkb.loads(self.wkb.create_multipolygon(a), hex=True)
                     self.country_name = t.get("name", self.iso)
                     self.admin_read.add(a.orig_id())
@@ -717,6 +717,7 @@ def main():
                     help="{ISO: [ISO 3166-2 codes]} that must all be read; a country without an entry is not checked")
     ap.add_argument("--warn-units", action="store_true",
                     help="trials: a missing unit or an unchecked list is only a warning, the statistics use the units found")
+    ap.add_argument("--boundary", action="store_true", help="trials: also <iso>-boundary.wkb, the country boundary with its sea")
     ap.add_argument("--regions", default=Path(__file__).parent.parent / "config" / "regions.json", type=Path)
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
@@ -759,6 +760,8 @@ def main():
         h.country = shapely.union_all([shapely.make_valid(g) for *_, g in subs])
         h.country_name = next((name for lvl, code, name, _ in found["admin"].values() if lvl == "2" and code == args.iso), args.iso)
         print(f"::warning::{args.iso}: country boundary not usable, the union of its {len(subs)} units (admin_level {level}) is used", file=sys.stderr)
+    if args.boundary:
+        (out / f"{args.iso}-boundary.wkb").write_bytes(shapely.to_wkb(h.country))
     print(f"{args.iso}: {len(h.areas)} protected areas, {len(h.admin)} admin units with ISO3166-2, "
           f"{len(routes['route'])} hiking/foot and {len(routes['cycling'])} bicycle/mtb route relations", file=sys.stderr)
 

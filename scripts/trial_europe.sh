@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Trial build of the rest of Europe (trial-europe.yml): the weekly build's own scripts, nothing is released.
+# Trial build of the world outside the nine weekly countries (trial-europe.yml): the weekly build's own scripts, nothing is released.
 # Usage: trial_europe.sh countries "ISO ISO ..." OUT.tar.xz   parks, routes, stats, regions of the countries of one job; env
 #                                                             DATE (YYMMDD), USER_AGENT, JOB_START
 #        trial_europe.sh merge "ISO ISO ..." IN.tar.xz ...    the shared files and the tables; env JOB_START
@@ -23,17 +23,18 @@ if [ "$MODE" = countries ]; then
   while read -r PATH_ EXTRA COUNTRIES; do
     FIRST=${COUNTRIES%%:*} PBF=pbf/${PATH_##*/}.osm.pbf
     get "$FIRST" "$PATH_" || { rm -f "$PBF"; continue; }
-    if [ "$EXTRA" != - ]; then
-      if get "$FIRST" "$EXTRA" && step "$FIRST" concat 290 0 python scripts/trial_europe.py concat pbf/joined.osm.pbf "$PBF" "pbf/${EXTRA##*/}.osm.pbf"; then
+    for E in $([ "$EXTRA" = - ] || tr , ' ' <<< "$EXTRA"); do
+      if get "$FIRST" "$E" && step "$FIRST" "concat-${E##*/}" 290 0 python scripts/trial_europe.py concat pbf/joined.osm.pbf "$PBF" "pbf/${E##*/}.osm.pbf"; then
         mv pbf/joined.osm.pbf "$PBF"
       else
-        echo "::warning::$FIRST: built without $EXTRA"
+        echo "::warning::$FIRST: built without $E"
       fi
-    fi
+      rm -f "pbf/${E##*/}.osm.pbf"
+    done
     WHOLE=""   # the first country built from the file keeps all its areas and routes, the others only their own areas
     for C in $COUNTRIES; do
       ISO=${C%%:*} LEVEL=${C##*:}
-      ARGS=(--pbf "$PBF" --iso "$ISO" --out work --warn-units --regions work/regions-trial.json)
+      ARGS=(--pbf "$PBF" --iso "$ISO" --out work --warn-units --boundary --regions work/regions-trial.json)
       [ "$LEVEL" = 0 ] || ARGS+=(--subdivision-admin-level "$LEVEL")
       step "$ISO" region 300 0 python scripts/build_region.py "${ARGS[@]}" < /dev/null || { echo "::warning::$ISO failed, left out"; drop "$ISO"; continue; }
       if [ -z "$WHOLE" ]; then
@@ -43,11 +44,11 @@ if [ "$MODE" = countries ]; then
         rm -f work/"$ISO"-route-*
       fi
     done
-    rm -f "$PBF" "pbf/${EXTRA##*/}.osm.pbf"   # disk
+    rm -f "$PBF"   # disk
   done < work/files.txt
   # only what the merge reads; xz: the parts of all jobs together are the largest storage of the trial
   find work measure -name '*-features.geojsonseq' -o -name '*-route-ways.geojsonseq' -o -name '*-route-rels.json' \
-    -o -name '??-stats.json' -o -name '??-regions.json' -o -name '*-steps.jsonl' | sort > parts.txt
+    -o -name '??-stats.json' -o -name '??-regions.json' -o -name '??-boundary.wkb' -o -name '*-steps.jsonl' | sort > parts.txt
   XZ_OPT="-6 -T0" tar -cJf "$1" -T parts.txt && ls -l "$1"
 else
   for PART in "$@"; do tar -xJf "$PART" || echo "::warning::$PART cannot be read"; done
@@ -60,6 +61,7 @@ else
   done
   python scripts/measure_large.py weekly "Make routes PMTiles" > work/routes.sh || exit 1
   BUILD=trial step EU routes 320 0 bash -e work/routes.sh || FAILED=1
+  step EU overlaps 325 0 python scripts/trial_europe.py overlaps || FAILED=1
   step EU publish 325 0 python scripts/trial_europe.py publish || FAILED=1
   python scripts/trial_europe.py table "$ISOS" || FAILED=1
   exit $FAILED
