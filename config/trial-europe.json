@@ -1,10 +1,10 @@
 {
- "comment": "Trial build of the rest of Europe, and Canada and the USA (trial-europe.yml), not used by weekly.yml. The nine weekly countries come from regions.json. groups = one job each, about 5 GB of extracts at most; countries with the same geofabrik file stay together, the big one first. regions: keys as in regions.json; extra = a second extract of the country, joined to the first; countries built from the same download have the same extra. US with Yukon: one way of Alaska's border (w1232724301) lies outside the US extract, but inside Geofabrik's clip polygon of Yukon. JE fails: part of its sea border is in no extract near it.",
+ "comment": "Trial build of the rest of Europe, and Brazil, Canada, Russia and the USA (trial-europe.yml), not used by weekly.yml. The nine weekly countries come from regions.json. groups = one job each, about 5 GB of extracts at most; countries with the same geofabrik file stay together, the big one first. regions: keys as in regions.json; extra = a second extract of the country, joined to the first; countries built from the same download have the same extra. US with Yukon: one way of Alaska's border (w1232724301) lies outside the US extract, but inside Geofabrik's clip polygon of Yukon. JE fails: part of its sea border is in no extract near it.",
  "groups": [
   ["FR", "MC"], ["DE"], ["GB", "IE", "IM"], ["IT", "SM", "VA", "GG", "JE"], ["ES", "GI", "AD", "PT"], ["NL", "BE", "LU", "DK", "FO"],
   ["NO", "IS"], ["SE", "FI"], ["PL", "LT", "LV", "EE"], ["UA", "BY", "MD", "RO"], ["AT", "CH", "LI", "CZ", "SK"],
   ["TR", "GE", "CY", "GR", "BG"], ["HU", "SI", "HR", "RS", "BA", "ME", "XK", "MK", "AL", "MT"],
-  ["CA"], ["US"]
+  ["CA"], ["US"], ["BR"], ["RU"]
  ],
  "regions": [
   {"iso": "AD", "geofabrik": "europe/andorra", "coastal": false},
@@ -12,6 +12,7 @@
   {"iso": "BA", "geofabrik": "europe/bosnia-herzegovina", "coastal": false},
   {"iso": "BE", "geofabrik": "europe/belgium", "coastal": true},
   {"iso": "BG", "geofabrik": "europe/bulgaria", "coastal": true},
+  {"iso": "BR", "geofabrik": "south-america/brazil", "coastal": true},
   {"iso": "BY", "geofabrik": "europe/belarus", "coastal": false},
   {"iso": "CA", "geofabrik": "north-america/canada", "coastal": true, "sea_max": 0.6},
   {"iso": "CH", "geofabrik": "europe/switzerland", "coastal": false},
@@ -45,6 +46,7 @@
   {"iso": "NO", "geofabrik": "europe/norway", "coastal": true, "sea_max": 0.6},
   {"iso": "PT", "geofabrik": "europe/portugal", "extra": "europe/azores", "subdivision_admin_level": "4,6", "coastal": true, "sea_max": 0.6},
   {"iso": "RS", "geofabrik": "europe/serbia", "subdivision_admin_level": 6, "coastal": false},
+  {"iso": "RU", "geofabrik": "russia", "coastal": true},
   {"iso": "SE", "geofabrik": "europe/sweden", "coastal": true},
   {"iso": "SM", "geofabrik": "europe/italy", "coastal": false, "areas_required": false},
   {"iso": "TR", "geofabrik": "europe/turkey", "coastal": true},

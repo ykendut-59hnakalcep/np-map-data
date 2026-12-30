@@ -1,7 +1,7 @@
 """Trial build of the rest of Europe (trial-europe.yml, trial_europe.sh). Tables and one parks file, nothing is released.
 
 Usage (from the repo root):
-  trial_europe.py plan TAG REGIONS_FILE   trial-europe-<n> = every country (with CA and US), trial-europe-MT-LU-<n> = only these. Prints the job
+  trial_europe.py plan TAG REGIONS_FILE   trial-europe-<n> = every country (with BR, CA, RU and US), trial-europe-MT-LU-<n> = only these. Prints the job
                                           matrix; REGIONS_FILE gets "ISO PATH" per extract (geofabrik_snapshot.sh)
   trial_europe.py files "ISO ISO ..."     one line per extract file: PATH EXTRA(or -) ISO:LEVEL [ISO:LEVEL ...]; also writes
                                           work/regions-trial.json for build_region.py --regions
