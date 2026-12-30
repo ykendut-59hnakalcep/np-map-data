@@ -3,9 +3,9 @@
 Usage (from the repo root):
   trial_europe.py plan TAG REGIONS_FILE   trial-europe-<n> = every country, trial-europe-MT-LU-<n> = only these. Prints the job
                                           matrix; REGIONS_FILE gets "ISO PATH" per extract (geofabrik_snapshot.sh)
-  trial_europe.py files "ISO ISO ..."     one line per extract file: PATH EXTRA,EXTRA(or -) ISO:LEVEL[:own] ...; also writes
+  trial_europe.py files "ISO ISO ..."     one line per extract file: PATH EXTRA(or -) ISO:LEVEL [ISO:LEVEL ...]; also writes
                                           work/regions-trial.json for build_region.py --regions
-  trial_europe.py concat OUT IN IN ...    one extract from several, objects that are in more than one only once
+  trial_europe.py concat OUT IN IN        one extract from two, objects that are in both only once
   trial_europe.py own ISO                 keeps only the features that lie in ISO (a small country in a big one's file)
   trial_europe.py publish                 publish.py on work/ without cycling, bike lanes and search files (build "trial")
   trial_europe.py table "ISO ISO ..."     measure/trial.md and trial.json from whatever exists
@@ -33,7 +33,7 @@ def plan(tag, regions_file):
     print("matrix=" + json.dumps([{"part": n, "isos": " ".join(g)} for n, g in enumerate(jobs, 1) if g]))
     print("isos=" + " ".join(i for g in jobs for i in g))
     with open(regions_file, "w") as f:
-        for path in sorted({p for i, r in regions.items() if i in wanted for p in (r["geofabrik"], *r.get("extra", ()))}):
+        for path in sorted({r[k] for i, r in regions.items() if i in wanted for k in ("geofabrik", "extra") if k in r}):
             f.write(f"- {path}\n")
 
 
@@ -45,8 +45,7 @@ def files(isos):
     lines = {}
     for i in isos.split():
         r = regions[i]
-        lines.setdefault((r["geofabrik"], ",".join(r.get("extra", "-"))), []).append(
-            f"{i}:{r.get('subdivision_admin_level') or 0}" + ":own" * r.get("own", False))
+        lines.setdefault((r["geofabrik"], r.get("extra", "-")), []).append(f"{i}:{r.get('subdivision_admin_level') or 0}")
     for (path, extra), countries in lines.items():
         print(path, extra, *countries)
 
