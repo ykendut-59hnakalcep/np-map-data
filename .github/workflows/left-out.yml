@@ -1,7 +1,7 @@
 name: Left out areas
 
 # One check, not for main: which protected areas of OSM does the build leave out (Canada: 9.8 % against 12.9 % official)?
-# Tables in the job summary only. Started by a tag left-out-<n> (Canada and the weekly nine) or left-out-HU-<n>.
+# Tables in the job summary only. Started by a tag left-out-<n> (Brazil, Canada, Russia and the weekly nine) or left-out-HU-<n>.
 on:
   push:
     tags: ["left-out-*"]
@@ -24,7 +24,7 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - run: |
-          for R in $(jq -r '.regions[] | "\(.iso):\(.geofabrik)"' config/regions.json) CA:north-america/canada; do
+          for R in $(jq -r '.regions[] | "\(.iso):\(.geofabrik)"' config/regions.json) CA:north-america/canada BR:south-america/brazil RU:russia; do
             ISO=${R%%:*} P=${R#*:}
             [[ $GITHUB_REF_NAME =~ ^left-out-[0-9]+$ || $GITHUB_REF_NAME == *-$ISO-* ]] || continue
             curl -fsSL --connect-timeout 60 --retry 5 --retry-delay 60 --retry-all-errors -C - -A "$USER_AGENT" -o "$ISO.osm.pbf" "https://download.geofabrik.de/$P-latest.osm.pbf" \
