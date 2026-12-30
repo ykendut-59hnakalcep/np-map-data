@@ -31,7 +31,7 @@ jobs:
         uses: actions/cache@v6.1.0
         with:
           path: ~/tippecanoe
-          key: tippecanoe-${{ env.TIPPECANOE_VERSION }}-${{ runner.os }}
+          key: tippecanoe-${{ env.TIPPECANOE_VERSION }}-${{ runner.os }}-decode
 
       - name: Build tippecanoe
         if: steps.tc-cache.outputs.cache-hit != 'true'
@@ -39,7 +39,7 @@ jobs:
           sudo apt-get update && sudo apt-get install -y libsqlite3-dev zlib1g-dev
           git clone --depth 1 --branch "$TIPPECANOE_VERSION" https://github.com/felt/tippecanoe.git /tmp/tc
           make -C /tmp/tc -j"$(nproc)"
-          mkdir -p ~/tippecanoe && cp /tmp/tc/tippecanoe /tmp/tc/tile-join ~/tippecanoe/
+          mkdir -p ~/tippecanoe && cp /tmp/tc/tippecanoe /tmp/tc/tile-join /tmp/tc/tippecanoe-decode ~/tippecanoe/
 
       - name: Build fixture region and check
         run: |
