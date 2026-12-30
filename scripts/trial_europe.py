@@ -1,7 +1,7 @@
 """Trial build of the rest of Europe (trial-europe.yml, trial_europe.sh). Tables and one parks file, nothing is released.
 
 Usage (from the repo root):
-  trial_europe.py plan TAG REGIONS_FILE   trial-europe-<n> = every country, trial-europe-MT-LU-<n> = only these. Prints the job
+  trial_europe.py plan TAG REGIONS_FILE   trial-europe-<n> = every country (with CA and US), trial-europe-MT-LU-<n> = only these. Prints the job
                                           matrix; REGIONS_FILE gets "ISO PATH" per extract (geofabrik_snapshot.sh)
   trial_europe.py files "ISO ISO ..."     one line per extract file: PATH EXTRA(or -) ISO:LEVEL [ISO:LEVEL ...]; also writes
                                           work/regions-trial.json for build_region.py --regions
@@ -133,7 +133,7 @@ def table(isos):
         tiles[name] = {"bytes": size(path), "largest": {f"z{z}": largest[z] for z in sorted(largest)},
                        "dropped": {f"z{z}": s for z, s in enumerate(strategies) if set(s) - {"tiny_polygons"}}}
     n = lambda v: "-" if v is None else f"{v:,}" if isinstance(v, (int, float)) else str(v)
-    md = [f"## Trial Europe: {len(rows)} of {len(isos.split())} countries", ""]
+    md = [f"## Trial: {len(rows)} of {len(isos.split())} countries", ""]
     md += ["**Missing (not in the files below):**", *(f"- {m}" for m in missing), ""] if missing else []
     if rows:
         md += ["| " + " | ".join(rows[0]) + " |", "|---" * len(rows[0]) + "|", *("| " + " | ".join(map(n, r.values())) + " |" for r in rows), "",
