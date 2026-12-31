@@ -7,6 +7,13 @@ import osmium
 with open(sys.argv[1], encoding="utf-8") as f:
     fixture = f.read()
 os.makedirs("pbf")
+# the fixture has a coast in every country
+with open("config/regions.json", encoding="utf-8") as f:
+    config = json.load(f)
+for region in config["regions"]:
+    region.pop("coastline", None)
+with open("config/regions.json", "w", encoding="utf-8") as f:
+    json.dump(config, f)
 for iso, names in (("HU", ["hungary"]), ("AT", ["austria"]), ("PT", ["portugal", "azores"])):
     with open(f"{iso}.osm", "w", encoding="utf-8") as f:
         f.write(fixture.replace('"HU', f'"{iso}'))

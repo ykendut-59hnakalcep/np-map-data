@@ -21,7 +21,7 @@ def build(name, *options, drop_relation=None, drop_way=None, open_way=None, leve
                 continue
             w.add(o.replace(nodes=[n.ref for n in o.nodes][:-1]) if (o.type_str(), o.id) == ("w", open_way) else o)
     r = subprocess.run([sys.executable, "scripts/build_region.py", "--pbf", pbf, "--iso", "HU", "--subdivision-admin-level", "6",
-                        "--units", units, "--out", out, *options], capture_output=True, text=True, encoding="utf-8")
+                        "--units", units, "--regions", "tests/regions.json", "--out", out, *options], capture_output=True, text=True, encoding="utf-8")
     stats = f"{out}/HU-stats.json"
     return r.returncode, r.stderr, json.load(open(stats, encoding="utf-8")) if os.path.exists(stats) else None
 
