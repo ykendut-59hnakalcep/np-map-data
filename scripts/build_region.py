@@ -822,7 +822,7 @@ def main():
     write_lanes(out, args.iso, lanes, h.ways)
 
     country_ea = shapely.make_valid(ea(h.country))
-    coast = h.coast if cfg.get("coastline", True) else []   # false: a coastline tag on inland water (PY)
+    coast = h.coast if cfg.get("coastline", True) else []   # false: landlocked, the tag is a mistake
     sea, mixed = sea_polygons(country_ea, np.array([ea(line) for line in coast], dtype=object))
     sea_ea = unary_union(list(sea))
     print(f"{args.iso}: {len(h.coast)} coastline ways, {len(sea)} sea polygons, {km2(sea_ea):,.0f} km2, {mixed} faces with both sides",

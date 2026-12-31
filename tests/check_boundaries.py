@@ -65,4 +65,9 @@ for sea_max, ok in ((0.01, False), (0.06, True)):
         json.dump({"regions": [{"iso": "HU", "coastal": True, "sea_max": sea_max}]}, f)
     code, log, stats = build(f"sea-{sea_max}", "--regions", f"{work}/regions.json")
     assert (code == 0) == ok and ("broken coastline" in log) != ok, log
+# landlocked: a coastline tag is ignored
+with open(f"{work}/regions.json", "w") as f:
+    json.dump({"regions": [{"iso": "HU", "coastal": False, "coastline": False, "sea_max": 0.01}]}, f)
+code, log, stats = build("no-coastline", "--regions", f"{work}/regions.json")
+assert code == 0 and stats["land_area_km2"] > whole["land_area_km2"], log
 print("boundaries ok")
