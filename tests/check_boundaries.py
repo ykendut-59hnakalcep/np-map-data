@@ -9,12 +9,15 @@ admin = {o.tags["ISO3166-1"] if o.tags["admin_level"] == "2" else o.tags["ISO316
          for o in osmium.FileProcessor(src, osmium.osm.RELATION) if o.tags.get("boundary") == "administrative"}
 
 
-def build(name, *options, drop_relation=None, drop_way=None, open_way=None, level_4=None, units="tests/units.json"):
+def build(name, *options, drop_relation=None, drop_way=None, open_way=None, level_4=None, units="tests/units.json", retag={}):
     """Runs build_region.py on the fixture without one relation or way, or with a way cut open. (exit code, stderr, stats)"""
     pbf, out = f"{work}/{name}.osm.pbf", f"{work}/{name}"
     with osmium.SimpleWriter(pbf, overwrite=True) as w:
         for o in osmium.FileProcessor(src):
             if o.type_str() == "r" and o.id in (drop_relation if isinstance(drop_relation, set) else {drop_relation}) or (o.type_str(), o.id) == ("w", drop_way):
+                continue
+            if o.type_str() == "r" and o.id in retag:
+                w.add(o.replace(tags=retag[o.id]))
                 continue
             if o.type_str() == "r" and o.id == level_4:
                 w.add(o.replace(tags={**dict(o.tags), "admin_level": "4"}))
@@ -70,4 +73,13 @@ with open(f"{work}/regions.json", "w") as f:
     json.dump({"regions": [{"iso": "HU", "coastal": False, "coastline": False, "sea_max": 0.01}]}, f)
 code, log, stats = build("no-coastline", "--regions", f"{work}/regions.json")
 assert code == 0 and stats["land_area_km2"] > whole["land_area_km2"], log
+# borders tagged boundary=disputed, the country without admin_level (Palestine): read only with "disputed" in the config
+disputed = {admin["HU"][0]: {"boundary": "disputed", "ISO3166-1": "HU", "type": "boundary", "name": "Testland"},
+            admin["HU-BB"][0]: {"boundary": "disputed", "admin_level": "6", "ISO3166-2": "HU-BB", "type": "boundary", "name": "East"}}
+with open(f"{work}/regions.json", "w") as f:
+    json.dump({"regions": [{"iso": "HU", "coastal": True, "disputed": True}]}, f)
+code, log, stats = build("disputed", "--regions", f"{work}/regions.json", retag=disputed)
+assert code == 0 and stats == whole and "::warning::" not in log, log
+code, log, stats = build("disputed-ignored", "--warn-units", retag=disputed)
+assert code == 0 and stats["land_area_km2"] < whole["land_area_km2"] and [s["iso3166_2"] for s in stats["subdivisions"]] == ["HU-AA"], log
 print("boundaries ok")

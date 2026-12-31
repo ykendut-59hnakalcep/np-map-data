@@ -245,7 +245,10 @@ def is_route(t):
                                          or t.get("route") in CYCLE_TYPES and t.get("state") != "proposed")
 
 
-def wanted(o):
+BORDERS = ("administrative",)   # boundary=… of countries and units; "disputed": true in the config adds boundary=disputed (PS)
+
+
+def wanted(o, borders=BORDERS):
     """Ways and relations the pipeline reads: protected areas, admin boundaries (country + ISO 3166-2 units), routes
     (is_route), the coastline, named search areas (search_kind; search nodes are read in prefilter() itself)."""
     t = o.tags
@@ -254,7 +257,7 @@ def wanted(o):
         return True
     if o.type_str() != "r":
         return False
-    if t.get("boundary") == "administrative":
+    if t.get("boundary") in borders:
         return t.get("admin_level") == "2" or "ISO3166-2" in t or "ISO3166-1" in t   # territories (GL, NC …) are not always level 2
     return is_route(t)
 
@@ -271,7 +274,7 @@ def super_children(t, members):
     return rels
 
 
-def prefilter(pbf, out_pbf):
+def prefilter(pbf, out_pbf, borders=BORDERS):
     """Copies the wanted objects plus the ways/nodes they reference into out_pbf (keeps the node index small for
     large countries) and returns the route relations by output file prefix:
     {"route": hiking/foot, "cycling": bicycle/mtb}, each {id: (props, [way ids in member order])}, the bike lanes
@@ -300,9 +303,9 @@ def prefilter(pbf, out_pbf):
             sides = bike_lanes(t) if typ == "w" else {}
             if sides:
                 lanes[o.id] = sides
-            if sides or wanted(o):
+            if sides or wanted(o, borders):
                 w.add(o)
-                if typ == "r" and t.get("boundary") == "administrative":
+                if typ == "r" and t.get("boundary") in borders:
                     code = (t.get("ISO3166-1") or t.get("ISO3166-1:alpha2") if t.get("admin_level") == "2" else t.get("ISO3166-2")) or ""
                     found["admin"][o.id] = (t.get("admin_level"), code, t.get("name", code), [ref for mt, ref in members if mt == "w"])
                 if typ == "r" and is_route(t):  # not lane roads with type=route (ways) nor search areas
@@ -345,7 +348,7 @@ def km2(geom_ea):
 
 
 class Collector(osmium.SimpleHandler):
-    def __init__(self, iso, line_ways=frozenset(), admin_ways=frozenset(), admin_lines=False):
+    def __init__(self, iso, line_ways=frozenset(), admin_ways=frozenset(), admin_lines=False, borders=BORDERS):
         super().__init__()
         self.iso = iso
         self.wkb = osmium.geom.WKBFactory()
@@ -354,6 +357,7 @@ class Collector(osmium.SimpleHandler):
         self.admin = []        # (admin_level, iso3166_2, name, geom)
         self.line_ways = line_ways
         self.admin_ways = admin_ways
+        self.borders = borders
         self.admin_ends = {}   # member way id of an admin boundary -> its two end points (lon, lat)
         self.keep_admin_lines = admin_lines
         self.admin_lines = {}  # the same ways -> LineString, only when their gaps are to be closed (close_borders())
@@ -393,7 +397,7 @@ class Collector(osmium.SimpleHandler):
                     self.areas.append((osm_id, cat, props, g))
                     self.area_names[osm_id] = (search_names(t), 1 if t.get("wikidata") else 0)
                     protected = True
-            if boundary == "administrative" and not a.from_way():
+            if boundary in self.borders and not a.from_way():
                 level = t.get("admin_level")
                 if (level == "2" or self.country is None) and self.iso in (t.get("ISO3166-1"), t.get("ISO3166-1:alpha2")):
                     self.country = wkb.loads(self.wkb.create_multipolygon(a), hex=True)
@@ -775,9 +779,10 @@ def main():
     out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
 
     filtered = out / f"{args.iso}-filtered.osm.pbf"
-    routes, lanes, found = prefilter(args.pbf, filtered)
+    borders = BORDERS + (("disputed",) if cfg.get("disputed") else ())
+    routes, lanes, found = prefilter(args.pbf, filtered, borders)
     h = Collector(args.iso, frozenset(w for rs in routes.values() for _, ways in rs.values() for w in ways) | lanes.keys(),
-                  frozenset(w for *_, ways in found["admin"].values() for w in ways), bool(args.close_gaps))
+                  frozenset(w for *_, ways in found["admin"].values() for w in ways), bool(args.close_gaps), borders)
     h.apply_file(str(filtered), locations=True, idx="flex_mem")
     filtered.unlink()
     if args.close_gaps:
