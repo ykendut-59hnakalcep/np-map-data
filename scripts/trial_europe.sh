@@ -19,8 +19,8 @@ get() {   # ISO PATH: one dated file, resumed when it is cut off (as weekly.yml)
 }
 
 if [ "$MODE" = countries ]; then
-  # some runners never reach the server: fail at once, "re-run failed jobs" takes another runner
-  curl -fsSI --connect-timeout 60 --retry 3 --retry-delay 30 --retry-all-errors -A "$USER_AGENT" -o /dev/null https://download.geofabrik.de/ || exit 1
+  # some runners never reach the server: fail at once, "re-run failed jobs" takes another runner (not for a local test)
+  [ -n "$(ls pbf)" ] || curl -fsSI --connect-timeout 60 --retry 3 --retry-delay 30 --retry-all-errors -A "$USER_AGENT" -o /dev/null https://download.geofabrik.de/ || exit 1
   python scripts/trial_europe.py files "$ISOS" > work/files.txt || exit 1
   while read -r PATH_ EXTRA COUNTRIES; do
     FIRST=${COUNTRIES%%:*} PBF=pbf/${PATH_##*/}.osm.pbf
