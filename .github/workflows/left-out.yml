@@ -24,10 +24,5 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - run: |
-          for R in $(jq -r '.regions[] | "\(.iso):\(.geofabrik)"' config/regions.json) CA:north-america/canada BR:south-america/brazil RU:russia; do
-            ISO=${R%%:*} P=${R#*:}
-            [[ $GITHUB_REF_NAME =~ ^left-out-[0-9]+$ || $GITHUB_REF_NAME == *-$ISO-* ]] || continue
-            curl -fsSL --connect-timeout 60 --retry 5 --retry-delay 60 --retry-all-errors -C - -A "$USER_AGENT" -o "$ISO.osm.pbf" "https://download.geofabrik.de/$P-latest.osm.pbf" \
-              && PYTHONPATH=scripts python scripts/left_out.py "$ISO" "$ISO.osm.pbf" | tee -a "$GITHUB_STEP_SUMMARY" || echo "::warning::$ISO failed"
-            rm -f "$ISO.osm.pbf"
-          done
+          curl -fsSL --connect-timeout 60 --retry 5 --retry-delay 60 --retry-all-errors -A "$USER_AGENT" -o x.osm.pbf https://download.geofabrik.de/asia/israel-and-palestine-latest.osm.pbf
+          python scripts/border_relations.py x.osm.pbf
