@@ -245,7 +245,9 @@ def is_route(t):
                                          or t.get("route") in CYCLE_TYPES and t.get("state") != "proposed")
 
 
-BORDERS = ("administrative",)   # boundary=… of countries and units; "disputed": true in the config adds boundary=disputed (PS)
+# boundary=… of countries and units; "disputed": true in the config adds units with boundary=disputed. Only units: the country
+# relation of PS holds just parts of the West Bank (2,570 km2 with Gaza), its units all of it, so their union is the country
+BORDERS = ("administrative",)
 
 
 def wanted(o, borders=BORDERS):
@@ -257,7 +259,9 @@ def wanted(o, borders=BORDERS):
         return True
     if o.type_str() != "r":
         return False
-    if t.get("boundary") in borders:
+    if t.get("boundary") == "disputed" and "disputed" in borders:
+        return "ISO3166-2" in t
+    if t.get("boundary") == "administrative":
         return t.get("admin_level") == "2" or "ISO3166-2" in t or "ISO3166-1" in t   # territories (GL, NC …) are not always level 2
     return is_route(t)
 
@@ -399,7 +403,7 @@ class Collector(osmium.SimpleHandler):
                     protected = True
             if boundary in self.borders and not a.from_way():
                 level = t.get("admin_level")
-                if (level == "2" or self.country is None) and self.iso in (t.get("ISO3166-1"), t.get("ISO3166-1:alpha2")):
+                if boundary == "administrative" and (level == "2" or self.country is None) and self.iso in (t.get("ISO3166-1"), t.get("ISO3166-1:alpha2")):
                     self.country = wkb.loads(self.wkb.create_multipolygon(a), hex=True)
                     self.country_name = t.get("name", self.iso)
                     self.admin_read.add(a.orig_id())
