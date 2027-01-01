@@ -1,0 +1,26 @@
+name: Compare areas
+
+# One check, not for main: what happened to the Danube Delta reserve between two Geofabrik extracts of Romania?
+on:
+  push:
+    tags: ["compare-areas-*"]
+permissions:
+  contents: read
+env:
+  USER_AGENT: "np-map-data-pipeline/1 (+https://github.com/${{ github.repository }})"
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: |
+          for D in 261228 261231; do
+            curl -fsSL --connect-timeout 60 --retry 5 --retry-delay 60 --retry-all-errors -A "$USER_AGENT" -o $D.osm.pbf https://download.geofabrik.de/europe/romania-$D.osm.pbf
+          done
+          python scripts/compare_areas.py 261228.osm.pbf 261231.osm.pbf 12436972 1307068
