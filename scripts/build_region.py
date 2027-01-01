@@ -322,10 +322,12 @@ def way_directions(way_ids, lines):
 
 
 def category(tags):
-    """Q1 mapping. Returns a category or None (excluded)."""
+    """Q1 mapping. Returns a category or None (excluded). A list ("97;98", the Danube Delta since 2026-12-30) counts as its
+    strictest known class (Q2)."""
     pc = tags.get("protect_class")
     if pc is not None:
-        return CLASS_MAP.get(pc.strip().lower())  # 11-29 and unknown values -> None
+        found = {CLASS_MAP.get(v.strip().lower()) for v in pc.split(";")}  # 11-29 and unknown values -> None
+        return next((c for c in CATEGORIES if c in found), None)
     if tags.get("boundary") == "national_park" or tags.get("leisure") == "nature_reserve":
         return "non_iucn"
     return None
