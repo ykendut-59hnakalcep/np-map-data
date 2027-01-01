@@ -9,7 +9,7 @@ import json, os, re, sys
 import shapely
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
-from build_region import bike_lanes, distance_km, osmc_color, route_color  # noqa: E402
+from build_region import bike_lanes, category, distance_km, osmc_color, route_color  # noqa: E402
 
 work = sys.argv[1]
 
@@ -24,6 +24,9 @@ def near(a, b):
 
 
 # Parsers
+# protect_class lists: strictest known class; single values, unknown and social classes (11-29) as before
+assert [category({"boundary": "protected_area", "protect_class": v}) for v in ("97;98", "98; 2", "5;22", "22;24", "", "1A", "2")] \
+    == ["non_iucn", "II", "V", None, None, "Ia", "II"]
 assert osmc_color("Blue:white:blue_bar") == "blue" and osmc_color("grey:white") == "gray"
 assert osmc_color("violet:white") is None and osmc_color("") is None and osmc_color(None) is None
 assert osmc_color("black:blue:blue_rectangle") == "blue" and osmc_color("white::white_dot:1:black") == "white"
