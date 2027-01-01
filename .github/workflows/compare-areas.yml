@@ -20,16 +20,5 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - run: |
-          curl -fsSL --connect-timeout 60 --retry 5 --retry-delay 60 --retry-all-errors -A "$USER_AGENT" -o RO.osm.pbf https://download.geofabrik.de/europe/romania-261231.osm.pbf
-          R=https://github.com/${{ github.repository }}/releases/download
-          curl -fsSL -o before.json $R/data-20261229-39/stats-20261229-39.json
-          git fetch -q origin main   # the lines of weekly.yml
-          PREVIOUS=$(git show FETCH_HEAD:manifest.json | python -c 'import json, sys; print(json.load(sys.stdin)["files"]["stats"]["url"])')
-          curl -fsSL --retry 5 --retry-delay 30 --retry-all-errors -o now.json "$PREVIOUS"
-          for V in build_region build_region_fixed; do
-            python scripts/$V.py --pbf RO.osm.pbf --iso RO --out $V 2>&1 | grep -E "protected_ratio|protected areas,"
-            python scripts/merge_features.py $V/all.txt $V/RO-features.geojsonseq
-            echo "== $V against data-20261229-39"; python scripts/check_losses.py before.json $V/all.txt || echo "exit $?"
-            echo "== $V against the release on main ($PREVIOUS)"; python scripts/check_losses.py now.json $V/all.txt --allow "" || echo "exit $?"
-            grep -o '"osm_id": "r12436972"[^}]*' $V/all.txt | cut -c1-300 || echo "no Danube Delta"
-          done
+          curl -fsSL --connect-timeout 60 --retry 5 --retry-delay 60 --retry-all-errors -C - -A "$USER_AGENT" -o x.osm.pbf https://download.geofabrik.de/europe/germany-261231.osm.pbf
+          python scripts/class_lists.py DE x.osm.pbf
