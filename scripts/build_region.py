@@ -587,6 +587,7 @@ def main():
     ap.add_argument("--iso", required=True)
     ap.add_argument("--subdivision-admin-level", type=int)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--regions", default=Path(__file__).parent.parent / "config" / "regions.json", type=Path)
     args = ap.parse_args()
     out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
 
@@ -605,12 +606,14 @@ def main():
     write_lanes(out, args.iso, lanes, h.ways)
 
     country_ea = shapely.make_valid(ea(h.country))
-    sea, mixed = sea_polygons(country_ea, np.array([ea(line) for line in h.coast], dtype=object))
+    regions = json.loads(args.regions.read_text(encoding="utf-8"))["regions"]
+    cfg = next((r for r in regions if r["iso"] == args.iso), {})
+    coast = h.coast if cfg.get("coastline", True) else []   # false: landlocked, the tag is a mistake
+    sea, mixed = sea_polygons(country_ea, np.array([ea(line) for line in coast], dtype=object))
     sea_ea = unary_union(list(sea))
     print(f"{args.iso}: {len(h.coast)} coastline ways, {len(sea)} sea polygons, {km2(sea_ea):,.0f} km2, {mixed} faces with both sides",
           file=sys.stderr)
-    regions = json.loads((Path(__file__).parent.parent / "config" / "regions.json").read_text(encoding="utf-8"))["regions"]
-    if not len(sea) and any(r["iso"] == args.iso and r["coastal"] for r in regions):
+    if not len(sea) and cfg.get("coastal"):
         sys.exit(f"{args.iso} is coastal but no sea was found: its land area would be wrong")
     # A gap in the mainland coastline turns the whole country into sea; the largest real share is HR, about 36 %
     if km2(sea_ea) > 0.5 * km2(country_ea):

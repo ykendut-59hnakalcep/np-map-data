@@ -45,8 +45,17 @@ jobs:
         run: |
           mkdir -p work
           python tests/make_fixture.py work/fx.osm
-          python scripts/build_region.py --pbf work/fx.osm --iso HU --subdivision-admin-level 6 --out work
+          python scripts/build_region.py --pbf work/fx.osm --iso HU --subdivision-admin-level 6 --regions tests/regions.json --out work
           python tests/check_fixture.py work
+
+      - name: A landlocked country (HU in config/regions.json) ignores a coastline tag
+        run: |
+          python scripts/build_region.py --pbf work/fx.osm --iso HU --subdivision-admin-level 6 --out work/landlocked
+          python - <<'PY'
+          import json
+          sea, no_sea = (json.load(open(f"{d}/HU-stats.json", encoding="utf-8"))["land_area_km2"] for d in ("work", "work/landlocked"))
+          assert abs(sea / no_sea - 0.95) < 0.001, (sea, no_sea)
+          PY
 
       - name: Merge (areas twice, routes and search rows with a neighbouring region XX, as at a border), PMTiles (cycling too), search and street files, manifest with routing and terrain, check
         run: |
