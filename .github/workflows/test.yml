@@ -48,6 +48,9 @@ jobs:
           python scripts/build_region.py --pbf work/fx.osm --iso HU --subdivision-admin-level 6 --out work
           python tests/check_fixture.py work
 
+      - name: Lost large areas stop a build
+        run: python tests/test_losses.py work
+
       - name: Merge (areas twice, routes and search rows with a neighbouring region XX, as at a border), PMTiles (cycling too), search and street files, manifest with routing and terrain, check
         run: |
           python tests/make_border.py work
