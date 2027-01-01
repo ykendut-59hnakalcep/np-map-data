@@ -20,7 +20,7 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - run: |
-          for D in 261228 261231; do
-            curl -fsSL --connect-timeout 60 --retry 5 --retry-delay 60 --retry-all-errors -A "$USER_AGENT" -o $D.osm.pbf https://download.geofabrik.de/europe/romania-$D.osm.pbf
-          done
-          python scripts/compare_areas.py 261228.osm.pbf 261231.osm.pbf 12436972 1307068
+          while read -r ISO P; do
+            curl -fsSL --connect-timeout 60 --retry 5 --retry-delay 60 --retry-all-errors -A "$USER_AGENT" -o x.osm.pbf "https://download.geofabrik.de/$P-261231.osm.pbf"
+            python scripts/class_lists.py "$ISO" x.osm.pbf
+          done <<< "$(python -c "import json; [print(r['iso'], r['geofabrik']) for r in json.load(open('config/regions.json'))['regions']]")"
