@@ -17,6 +17,10 @@ on:
         description: "Geofabrik snapshot date YYMMDD to build from (empty = newest date every country has). Use an older date when the newest OSM data is broken (2026-12-26: Slovakia border)"
         type: string
         default: ""
+      accept_losses:
+        description: "OSM ids (r123 w456) of large areas that may be missing from this build, or all: the ones a held-back build listed, after checking why they are gone"
+        type: string
+        default: ""
 
 permissions:
   contents: write          # create releases and commit manifest.json
@@ -101,9 +105,16 @@ jobs:
           done < regions.txt
 
       - name: Make protected-areas PMTiles
+        env:
+          ACCEPT_LOSSES: ${{ inputs.accept_losses }}
         run: |
           # Extracts overlap at borders: one feature per osm_id (scripts/merge_features.py)
           python scripts/merge_features.py work/all.geojsonseq work/*-features.geojsonseq
+          # previous-release.json: publish.py reads every work/*-stats.json. No release when a large area of the release on main is gone (2027-01-01: Danube Delta), before the long steps
+          git fetch -q origin main
+          PREVIOUS=$(git show FETCH_HEAD:manifest.json | python -c 'import json, sys; print(json.load(sys.stdin)["files"]["stats"]["url"])')
+          curl -fsSL --retry 5 --retry-delay 30 --retry-all-errors -o work/previous-release.json "$PREVIOUS"
+          python scripts/check_losses.py work/previous-release.json work/all.geojsonseq --allow "$ACCEPT_LOSSES"
           # website and wikipedia only from z7: at every zoom the largest tile (4/8/5) would pass the 500 KB limit
           # (vault decision "2026-12-29 Park size and links in the tiles")
           ~/tippecanoe/tippecanoe -q -o "work/protected-areas-$BUILD.pmtiles" -l protected_areas \
