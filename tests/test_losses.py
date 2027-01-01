@@ -23,7 +23,7 @@ def run(areas, allow=""):
 
 DELTA, NAMELESS = ("r1", "Delta", 4500), ("r2", None, 170)
 code, text = run([DELTA, NAMELESS])
-assert code == 0 and "2 areas" in text and "0 lost" in text, text  # r3 is too small, XX is not in this build
+assert code == 0 and "3 areas" in text and "0 lost" in text, text  # r3 is too small; r9 is watched, but XX is not in this build
 assert run([("w7", "Delta", 4400), NAMELESS])[0] == 0  # mapped again as another object with the same name
 code, text = run([NAMELESS])
 assert code == 1 and "::error::RO: Delta (r1, 4,525 km2)" in text, text
